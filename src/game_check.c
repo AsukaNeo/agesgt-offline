@@ -45,10 +45,10 @@ done:
     return ok;
 }
 
-int sgo_game_check(const void *xbe, size_t size, char found[41])
+int agt_game_check(const void *xbe, size_t size, char found[41])
 {
     found[0] = 0;
     if (!xbe || !sha1_hex(xbe, size, found))
         return 0;
-    return strcmp(found, SGO_XBE_SHA1) == 0;
+    return strcmp(found, AGT_XBE_SHA1) == 0;
 }

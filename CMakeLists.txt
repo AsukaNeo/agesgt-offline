@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 
-# Sega GT Online (Xbox, 2004), statically recompiled with xboxrecomp. The toolkit sits next to this folder
+# AgesGT Offline: Sega GT Online (Xbox, 2004), statically recompiled with xboxrecomp. The toolkit sits next to this folder
 # (../xboxrecomp), and the game's code is lifted into src/recomp/gen/ by
 # lift.sh from your own copy. That folder is never committed.
 
-project(segagt_recomp C)
+project(agesgt_offline C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -44,18 +44,18 @@ if(MSVC)
     target_link_options(${PROJECT_NAME} PRIVATE /LARGEADDRESSAWARE /MAP)
 endif()
 
-# Window title prefix and settings file name (segagtrecomp.ini).
-target_compile_definitions(xbox_video PRIVATE RECOMP_APP_NAME="SegaGTRecomp")
+# Window title prefix and settings file name (agesgtoffline.ini).
+target_compile_definitions(xbox_video PRIVATE RECOMP_APP_NAME="AgesGTOffline")
 
-option(SGO_RELEASE "Build for a downloadable release" OFF)
-if(SGO_RELEASE)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE SGO_RELEASE=1)
+option(AGT_RELEASE "Build for a downloadable release" OFF)
+if(AGT_RELEASE)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE AGT_RELEASE=1)
 else()
-    file(TO_NATIVE_PATH "${XBOXRECOMP_DIR}/game_files" SGO_FALLBACK_GAME_DIR_NATIVE)
-    string(REPLACE "\\" "\\\\" SGO_FALLBACK_GAME_DIR_C "${SGO_FALLBACK_GAME_DIR_NATIVE}")
+    file(TO_NATIVE_PATH "${XBOXRECOMP_DIR}/game_files" AGT_FALLBACK_GAME_DIR_NATIVE)
+    string(REPLACE "\\" "\\\\" AGT_FALLBACK_GAME_DIR_C "${AGT_FALLBACK_GAME_DIR_NATIVE}")
     target_compile_definitions(${PROJECT_NAME} PRIVATE
-        SGO_FALLBACK_GAME_DIR="${SGO_FALLBACK_GAME_DIR_C}")
+        AGT_FALLBACK_GAME_DIR="${AGT_FALLBACK_GAME_DIR_C}")
 endif()
 
-set(SGO_VERSION "dev" CACHE STRING "Version shown on the launcher")
-target_compile_definitions(${PROJECT_NAME} PRIVATE SGO_VERSION="${SGO_VERSION}")
+set(AGT_VERSION "dev" CACHE STRING "Version shown on the launcher")
+target_compile_definitions(${PROJECT_NAME} PRIVATE AGT_VERSION="${AGT_VERSION}")

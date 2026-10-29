@@ -1,6 +1,6 @@
 """prof_report.py - summarise a RECOMP_PROF=1 run.
 
-  py -3 tools/debug/prof_report.py [prof.txt] [build/Release/segagt_recomp.map]
+  py -3 tools/debug/prof_report.py [prof.txt] [build/Release/agesgt_offline.map]
 
 The sampler (src/prof_sampler.c) writes prof.txt in the working folder;
 this maps its samples to functions and object files and prints where the
@@ -8,7 +8,7 @@ time goes, per thread.
 """
 import re, sys, bisect, collections
 pf = sys.argv[1] if len(sys.argv) > 1 else 'prof.txt'
-mp = sys.argv[2] if len(sys.argv) > 2 else 'build/Release/segagt_recomp.map'
+mp = sys.argv[2] if len(sys.argv) > 2 else 'build/Release/agesgt_offline.map'
 pref = None; syms = []
 rx = re.compile(r'^\s*[0-9a-fA-F]{4}:[0-9a-fA-F]{8}\s+(\S+)\s+([0-9a-fA-F]{8,16})\s+(?:f\s+)?(?:i\s+)?(\S+)\s*$')
 for ln in open(mp, errors='replace'):

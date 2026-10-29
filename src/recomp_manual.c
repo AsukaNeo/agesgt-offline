@@ -216,7 +216,7 @@ void recomp_unimpl(const char *text, uint32_t va)
 /* Every round of a spin-wait loop (lift.sh --spin-wait). None yet: when a
  * hang names a loop that waits on hardware, add it to SPIN in lift.sh and
  * log or answer it here, as UC2 did for D3D's fence and the AC97 reset. */
-static void sgo_spin_wait_hook(uint32_t va)
+static void agt_spin_wait_hook(uint32_t va)
 {
     static __declspec(thread) uint64_t n;
     static __declspec(thread) uint32_t last_va;
@@ -236,8 +236,8 @@ static void sgo_spin_wait_hook(uint32_t va)
 }
 
 /* Called from main.c just before the lifted entry point. */
-void sgo_manual_init(void)
+void agt_manual_init(void)
 {
     extern void (*g_xbox_spin_wait_hook)(uint32_t va);
-    g_xbox_spin_wait_hook = sgo_spin_wait_hook;
+    g_xbox_spin_wait_hook = agt_spin_wait_hook;
 }

@@ -8,7 +8,7 @@ XBE="$ROOT/game/default.xbe"
 # flagged executable but hold course tables, text and APU data.
 SECTIONS=D3D,D3DX,XGRPH,DSOUND,WMADEC,PSFD00,PSFD_I,PSFD_B,PSFD_P,XONLINE,XNET,XPP
 # Loops that wait on hardware: their back edges yield (RECOMP_SPIN_WAIT) and
-# call sgo_spin_wait_hook (recomp_manual.c). None found yet.
+# call agt_spin_wait_hook (recomp_manual.c). None found yet.
 SPIN=""
 cd "$ROOT/../xboxrecomp"
 AJ=tools/disasm/output/default_analysis.json

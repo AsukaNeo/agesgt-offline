@@ -1,5 +1,5 @@
 /**
- * Sega GT Online (Xbox, 2004), recompiled - game entry point.
+ * AgesGT Offline: Sega GT Online (Xbox, 2004), recompiled - game entry point.
  *
  * Hosts the game's code, lifted to C by xboxrecomp: loads default.xbe, maps
  * it at its Xbox addresses, brings up the kernel replacement, the APU, USB
@@ -78,16 +78,16 @@ extern ptrdiff_t g_xbox_mem_offset;
  *   RECOMP_GAME_DIR          set by hand
  *   <exe folder>\game        a packaged build
  *   <exe folder>\..\..\game  build\Release\ in a checkout (build.bat)
- *   SGO_FALLBACK_GAME_DIR     the toolkit's game_files, from CMake */
-#ifndef SGO_FALLBACK_GAME_DIR
-#define SGO_FALLBACK_GAME_DIR "..\\xboxrecomp\\game_files"
+ *   AGT_FALLBACK_GAME_DIR     the toolkit's game_files, from CMake */
+#ifndef AGT_FALLBACK_GAME_DIR
+#define AGT_FALLBACK_GAME_DIR "..\\xboxrecomp\\game_files"
 #endif
 static char s_game_dir[MAX_PATH];
 static char s_game_xbe[MAX_PATH];
 #define YOUR_GAME_DIR           s_game_dir
 #define YOUR_GAME_XBE_PATH      s_game_xbe
 
-static int sgo_try_game_dir(const char *dir)
+static int agt_try_game_dir(const char *dir)
 {
     char xbe[MAX_PATH];
     if (!dir || !*dir)
@@ -101,34 +101,34 @@ static int sgo_try_game_dir(const char *dir)
     return 1;
 }
 
-static int sgo_find_game_dir(void)
+static int agt_find_game_dir(void)
 {
     char exe[MAX_PATH], cand[MAX_PATH], *slash;
     GetModuleFileNameA(NULL, exe, MAX_PATH);
     if ((slash = strrchr(exe, '\\')) != NULL)
         *slash = 0;
-    if (sgo_try_game_dir(getenv("RECOMP_GAME_DIR")))
+    if (agt_try_game_dir(getenv("RECOMP_GAME_DIR")))
         return 1;
-    sgo_game_import_remembered(exe, cand, sizeof cand);  /* a folder picked before */
-    if (sgo_try_game_dir(cand))
+    agt_game_import_remembered(exe, cand, sizeof cand);  /* a folder picked before */
+    if (agt_try_game_dir(cand))
         return 1;
     snprintf(cand, sizeof cand, "%s\\game", exe);
-    if (sgo_try_game_dir(cand))
+    if (agt_try_game_dir(cand))
         return 1;
     snprintf(cand, sizeof cand, "%s\\..\\..\\game", exe);
-    if (sgo_try_game_dir(cand))
+    if (agt_try_game_dir(cand))
         return 1;
-#ifdef SGO_RELEASE
+#ifdef AGT_RELEASE
     return 0;                    /* only where a player keeps it */
 #else
-    return sgo_try_game_dir(SGO_FALLBACK_GAME_DIR);
+    return agt_try_game_dir(AGT_FALLBACK_GAME_DIR);
 #endif
 }
 
 /* The switches a playable run needs, which play.sh used to supply. Set
  * here so the exe works when started any other way; a variable already in
  * the environment wins, so play.sh, run.sh and RECOMP_X=0 still decide. */
-static void sgo_default_env(void)
+static void agt_default_env(void)
 {
     static const char *const defaults[][2] = {
         { "RECOMP_GDLOCK",          "1" },   /* ISR/DPC vs raised IRQL */
@@ -159,12 +159,12 @@ static void sgo_default_env(void)
     /* The renderer: the GPU back end unless [display] renderer=software.
      * Settled here, before anything asks, because the back end is chosen
      * once. The ini is the one the window reads (fb_present.c): RECOMP_INI,
-     * then the working directory, then beside the exe. SGO_PB_BACKEND_SET
+     * then the working directory, then beside the exe. AGT_PB_BACKEND_SET
      * marks a value set here rather than by you: a copy started by "Restart
      * now" inherits it and must read the ini again. */
-    if (getenv("SGO_PB_BACKEND_SET")) {
+    if (getenv("AGT_PB_BACKEND_SET")) {
         _putenv_s("RECOMP_PB_BACKEND", "");
-        _putenv_s("SGO_PB_BACKEND_SET", "");
+        _putenv_s("AGT_PB_BACKEND_SET", "");
     }
     if (!getenv("RECOMP_PB_BACKEND")) {
         char ini[MAX_PATH], val[32], *slash;
@@ -175,18 +175,18 @@ static void sgo_default_env(void)
             snprintf(ini, sizeof ini, "%s", v);
         else {
             if (GetCurrentDirectoryA(sizeof ini, ini))
-                strncat(ini, "\\segagtrecomp.ini", sizeof ini - strlen(ini) - 1);
+                strncat(ini, "\\agesgtoffline.ini", sizeof ini - strlen(ini) - 1);
             a = GetFileAttributesA(ini);
             if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY)) {
                 GetModuleFileNameA(NULL, ini, MAX_PATH);
                 if ((slash = strrchr(ini, '\\')) != NULL)
                     *slash = 0;
-                strncat(ini, "\\segagtrecomp.ini", sizeof ini - strlen(ini) - 1);
+                strncat(ini, "\\agesgtoffline.ini", sizeof ini - strlen(ini) - 1);
             }
         }
         GetPrivateProfileStringA("display", "renderer", "gpu", val, sizeof val, ini);
         _putenv_s("RECOMP_PB_BACKEND", _stricmp(val, "software") ? "d3d11" : "cpu");
-        _putenv_s("SGO_PB_BACKEND_SET", "1");
+        _putenv_s("AGT_PB_BACKEND_SET", "1");
 
         /* [display] frame_rate: the game's frame rate, 60 (the console's)
          * or more, up to 240. It sets the guest vblank (RECOMP_VBLANK_HZ),
@@ -225,13 +225,13 @@ static void sgo_default_env(void)
  * developer build so scripted runs start straight away; RECOMP_LAUNCHER=1 or
  * 0 says otherwise. The renderer picked there replaces the ini's, unless you
  * set RECOMP_PB_BACKEND yourself. */
-#ifndef SGO_VERSION
-#define SGO_VERSION "dev"
+#ifndef AGT_VERSION
+#define AGT_VERSION "dev"
 #endif
 
 /* Copy a folder's files and subfolders into another, leaving files already
  * there alone. Small trees only: the game's saves. */
-static void sgo_copy_tree(const char *from, const char *to)
+static void agt_copy_tree(const char *from, const char *to)
 {
     char pattern[MAX_PATH], src[MAX_PATH], dst[MAX_PATH];
     WIN32_FIND_DATAA fd;
@@ -248,14 +248,14 @@ static void sgo_copy_tree(const char *from, const char *to)
         snprintf(src, sizeof src, "%s\\%s", from, fd.cFileName);
         snprintf(dst, sizeof dst, "%s\\%s", to, fd.cFileName);
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            sgo_copy_tree(src, dst);
+            agt_copy_tree(src, dst);
         else
             CopyFileA(src, dst, TRUE);
     } while (FindNextFileA(h, &fd));
     FindClose(h);
 }
 
-static int sgo_has_files(const char *dir)
+static int agt_has_files(const char *dir)
 {
     char pattern[MAX_PATH];
     WIN32_FIND_DATAA fd;
@@ -278,7 +278,7 @@ static int sgo_has_files(const char *dir)
  * build; beside the exe when the game was picked from elsewhere) holds the title's E:\UDATA and E:\TDATA (RECOMP_SAVE_DIR, which moves just
  * those); the Xbox's partition images (5 GB, sparse) and caches, which the
  * game rebuilds on its own, stay in old_dir on this machine. [game] saves in
- * segagtrecomp.ini names another folder (relative to the exe), and a
+ * agesgtoffline.ini names another folder (relative to the exe), and a
  * RECOMP_SAVE_DIR you set wins. Where the exe's folder can't be written
  * (Program Files), the saves stay in old_dir as before. Saves an earlier
  * version left in old_dir are copied over once. */
@@ -287,7 +287,7 @@ static int sgo_has_files(const char *dir)
  * path -- mods\<name>\media\assets\audio\sellout.wma for that song.
  * Folders are taken in name order, the first holding a file winning; one
  * whose name starts with '_' is skipped, which turns a mod off. */
-static void sgo_mods(void)
+static void agt_mods(void)
 {
     char exe_dir[MAX_PATH], base[MAX_PATH], pattern[MAX_PATH], list[2048], *slash;
     WIN32_FIND_DATAA fd;
@@ -330,7 +330,7 @@ static void sgo_mods(void)
         _putenv_s("RECOMP_MODS", list);
 }
 
-static void sgo_portable_saves(const char *old_dir)
+static void agt_portable_saves(const char *old_dir)
 {
     char exe_dir[MAX_PATH], ini[MAX_PATH], want[MAX_PATH], dir[MAX_PATH];
     char probe[MAX_PATH], from[MAX_PATH], to[MAX_PATH], *slash;
@@ -344,7 +344,7 @@ static void sgo_portable_saves(const char *old_dir)
     GetModuleFileNameA(NULL, exe_dir, MAX_PATH);
     if ((slash = strrchr(exe_dir, '\\')) != NULL)
         *slash = 0;
-    snprintf(ini, sizeof ini, "%s\\segagtrecomp.ini", exe_dir);
+    snprintf(ini, sizeof ini, "%s\\agesgtoffline.ini", exe_dir);
     /* The folder that holds "game", else the exe's. */
     snprintf(base, sizeof base, "%s", exe_dir);
     if (s_game_dir[0]) {
@@ -376,8 +376,8 @@ static void sgo_portable_saves(const char *old_dir)
     for (i = 0; old_dir && i < sizeof subs / sizeof subs[0]; i++) {
         snprintf(from, sizeof from, "%s\\%s", old_dir, subs[i]);
         snprintf(to, sizeof to, "%s\\%s", dir, subs[i]);
-        if (sgo_has_files(from) && !sgo_has_files(to)) {
-            sgo_copy_tree(from, to);
+        if (agt_has_files(from) && !agt_has_files(to)) {
+            agt_copy_tree(from, to);
             fprintf(stderr, "[BOOT] saves: copied %s to %s\n", from, to);
         }
     }
@@ -388,18 +388,18 @@ static void sgo_portable_saves(const char *old_dir)
 extern void xbox_LauncherRun(const char *version);
 extern int xbox_FramebufferWindowGpu(void);
 
-static void sgo_launcher(void)
+static void agt_launcher(void)
 {
     const char *v = getenv("RECOMP_LAUNCHER");
-#ifdef SGO_RELEASE
+#ifdef AGT_RELEASE
     int on = !(v && !strcmp(v, "0"));
 #else
     int on = v && strcmp(v, "0") != 0;
 #endif
     if (!on)
         return;
-    xbox_LauncherRun(SGO_VERSION);
-    if (getenv("SGO_PB_BACKEND_SET"))
+    xbox_LauncherRun(AGT_VERSION);
+    if (getenv("AGT_PB_BACKEND_SET"))
         _putenv_s("RECOMP_PB_BACKEND", xbox_FramebufferWindowGpu() ? "d3d11" : "cpu");
 }
 
@@ -631,7 +631,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
-    printf("=== " SGO_APP " ===\n");
+    printf("=== " AGT_APP " ===\n");
     printf("Loading XBE...\n");
 
     /* Install VEH handler (first handler in chain) */
@@ -643,7 +643,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     AddVectoredExceptionHandler(1, veh_handler);
 
     /* Step 1: Load XBE */
-    sgo_default_env();
+    agt_default_env();
     {
         /* A downloaded build has no game yet. A disc image, default.xbe or
          * the game's folder dropped onto the exe is set up first; with no
@@ -667,51 +667,51 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         if ((slash = strrchr(exe_dir, '\\')) != NULL)
             *slash = 0;
         if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)
-            && sgo_game_import(exe_dir, arg, dir, sizeof dir))
-            found = sgo_try_game_dir(dir);
-        if (!found && !sgo_find_game_dir()
-            && sgo_game_import(exe_dir, NULL, dir, sizeof dir))
-            sgo_try_game_dir(dir);
+            && agt_game_import(exe_dir, arg, dir, sizeof dir))
+            found = agt_try_game_dir(dir);
+        if (!found && !agt_find_game_dir()
+            && agt_game_import(exe_dir, NULL, dir, sizeof dir))
+            agt_try_game_dir(dir);
     }
     if (!s_game_dir[0]) {
         MessageBoxA(NULL, "Could not find the game files.\n\n"
-                    SGO_APP " needs your own copy of Sega GT Online (original "
+                    AGT_APP " needs your own copy of Sega GT Online (original "
                     "Xbox, USA release). Put its files (default.xbe and "
                     "its media folder) in a folder named 'game' next to this program, "
                     "or set RECOMP_GAME_DIR.",
-                    SGO_APP, MB_ICONERROR);
+                    AGT_APP, MB_ICONERROR);
         return 1;
     }
     fprintf(stderr, "[BOOT] game files: %s\n", s_game_dir);
     if (!load_xbe(YOUR_GAME_XBE_PATH, &xbe_data, &xbe_size)) {
         MessageBoxA(NULL, "Failed to load default.xbe from the game folder.",
-                    SGO_APP, MB_ICONERROR);
+                    AGT_APP, MB_ICONERROR);
         return 1;
     }
     printf("XBE loaded: %zu bytes\n", xbe_size);
     {
         char found[41], msg[768];
-        if (!sgo_game_check(xbe_data, xbe_size, found)) {
+        if (!agt_game_check(xbe_data, xbe_size, found)) {
             snprintf(msg, sizeof msg,
                      "This is not the supported Sega GT Online release.\n\n"
-                     SGO_APP " runs only on your own copy of Sega GT Online "
+                     AGT_APP " runs only on your own copy of Sega GT Online "
                      "for the original Xbox, USA release (title "
                      "53450021, version 8). No game files are included with it.\n\n"
                      "Found:    %s\nExpected: %s\n\nGame folder: %s",
-                     found[0] ? found : "(could not be read)", SGO_XBE_SHA1, s_game_dir);
-            MessageBoxA(NULL, msg, SGO_APP, MB_ICONERROR);
+                     found[0] ? found : "(could not be read)", AGT_XBE_SHA1, s_game_dir);
+            MessageBoxA(NULL, msg, AGT_APP, MB_ICONERROR);
             free(xbe_data);
             return 1;
         }
     }
-    sgo_launcher();
+    agt_launcher();
 
     /* Step 2: Initialize Xbox memory layout */
     printf("Initializing Xbox memory layout...\n");
     if (!xbox_MemoryLayoutInit(xbe_data, xbe_size)) {
         MessageBoxA(NULL, "Failed to initialize Xbox memory layout.\n"
                     "The required virtual address range may be unavailable.",
-                    "Recomp", MB_ICONERROR);
+                    AGT_APP, MB_ICONERROR);
         free(xbe_data);
         return 1;
     }
@@ -743,15 +743,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         /* The Xbox's partition images and caches (5 GB sparse, rebuilt by
          * the game on its own) under the game's own name, not the toolkit's
          * shared %LOCALAPPDATA%\xboxrecomp; the saves themselves beside the
-         * game (sgo_portable_saves), in every build. */
+         * game (agt_portable_saves), in every build. */
         static char cache_root[MAX_PATH];
         const char *local = getenv("LOCALAPPDATA");
         if (local && *local) {
-            snprintf(cache_root, sizeof cache_root, "%s\\" SGO_APP, local);
+            snprintf(cache_root, sizeof cache_root, "%s\\" AGT_APP, local);
             save_dir = cache_root;
         }
-        sgo_portable_saves(save_dir);
-        sgo_mods();
+        agt_portable_saves(save_dir);
+        agt_mods();
         xbox_path_init(YOUR_GAME_DIR, save_dir);
     }
 
@@ -815,8 +815,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
      * does nothing while appearing to be set. */
     xbox_WatchdogStart();
     {
-        extern void sgo_manual_init(void);   /* recomp_manual.c */
-        sgo_manual_init();
+        extern void agt_manual_init(void);   /* recomp_manual.c */
+        agt_manual_init();
     }
 
     /* Step 7: Call the recompiled entry point */

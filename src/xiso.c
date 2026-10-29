@@ -48,7 +48,7 @@ static int read_at(DrXiso *x, uint64_t off, void *buf, uint32_t n)
     return ReadFile(x->f, buf, n, &got, NULL) && got == n;
 }
 
-DrXiso *sgo_xiso_open(const char *path, char *err, size_t errn)
+DrXiso *agt_xiso_open(const char *path, char *err, size_t errn)
 {
     DrXiso *x = (DrXiso *)calloc(1, sizeof *x);
     uint8_t desc[SECTOR];
@@ -75,11 +75,11 @@ DrXiso *sgo_xiso_open(const char *path, char *err, size_t errn)
         }
     }
     snprintf(err, errn, "This is not an Xbox disc image.");
-    sgo_xiso_close(x);
+    agt_xiso_close(x);
     return NULL;
 }
 
-void sgo_xiso_close(DrXiso *x)
+void agt_xiso_close(DrXiso *x)
 {
     if (!x)
         return;
@@ -151,7 +151,7 @@ static int safe_name(const char *s)
     return 1;
 }
 
-void *sgo_xiso_read_root_file(DrXiso *x, const char *name, size_t *size)
+void *agt_xiso_read_root_file(DrXiso *x, const char *name, size_t *size)
 {
     Entry *es;
     int n, i;
@@ -216,7 +216,7 @@ static int find_path(DrXiso *x, const char *path, Entry *found)
     return 1;
 }
 
-ArXisoEntry *sgo_xiso_list(DrXiso *x, const char *dir, int *count)
+ArXisoEntry *agt_xiso_list(DrXiso *x, const char *dir, int *count)
 {
     Entry d, *es;
     ArXisoEntry *out;
@@ -237,7 +237,7 @@ ArXisoEntry *sgo_xiso_list(DrXiso *x, const char *dir, int *count)
     return out;
 }
 
-void *sgo_xiso_read_file(DrXiso *x, const char *path, size_t *size)
+void *agt_xiso_read_file(DrXiso *x, const char *path, size_t *size)
 {
     Entry e;
     void *buf;
@@ -269,7 +269,7 @@ static uint64_t sum_dir(DrXiso *x, uint32_t sector, uint32_t size, int depth)
     return t;
 }
 
-uint64_t sgo_xiso_total_bytes(DrXiso *x)
+uint64_t agt_xiso_total_bytes(DrXiso *x)
 {
     return sum_dir(x, x->root_sector, x->root_size, 0);
 }
@@ -351,7 +351,7 @@ static int extract_dir(Walk *w, uint32_t sector, uint32_t size, const char *dest
     return ok;
 }
 
-int sgo_xiso_extract_all(DrXiso *x, const char *dest, DrXisoProgress progress,
+int agt_xiso_extract_all(DrXiso *x, const char *dest, DrXisoProgress progress,
                         void *ctx, char *err, size_t errn)
 {
     Walk w;
@@ -361,7 +361,7 @@ int sgo_xiso_extract_all(DrXiso *x, const char *dest, DrXisoProgress progress,
     w.x = x;
     w.progress = progress;
     w.ctx = ctx;
-    w.total = sgo_xiso_total_bytes(x);
+    w.total = agt_xiso_total_bytes(x);
     w.err = err;
     w.errn = errn;
     w.buf = (uint8_t *)malloc(1u << 20);

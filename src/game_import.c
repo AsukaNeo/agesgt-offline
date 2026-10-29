@@ -24,7 +24,7 @@
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-#define TITLE SGO_APP
+#define TITLE AGT_APP
 
 static const char RELEASE[] =
     "Sega GT Online for the original Xbox (USA release, version 8)";
@@ -38,10 +38,10 @@ static void error_box(const char *msg)
 
 static void ini_path(const char *exe_dir, char *out, size_t n)
 {
-    snprintf(out, n, "%s\\segagtrecomp.ini", exe_dir);
+    snprintf(out, n, "%s\\agesgtoffline.ini", exe_dir);
 }
 
-void sgo_game_import_remembered(const char *exe_dir, char *dir, size_t n)
+void agt_game_import_remembered(const char *exe_dir, char *dir, size_t n)
 {
     char ini[MAX_PATH];
     ini_path(exe_dir, ini, sizeof ini);
@@ -80,7 +80,7 @@ static void *read_file(const char *path, size_t *size)
 static int check_xbe(const void *xbe, size_t size, const char *what)
 {
     char found[41], msg[1024];
-    if (xbe && sgo_game_check(xbe, size, found))
+    if (xbe && agt_game_check(xbe, size, found))
         return 1;
     snprintf(msg, sizeof msg,
              "%s is not the supported version of Sega GT Online.\n\n"
@@ -88,7 +88,7 @@ static int check_xbe(const void *xbe, size_t size, const char *what)
              "exact program. Other releases and modified copies are refused.\n\n"
              "Found:    %s\nExpected: %s",
              what, RELEASE, xbe && found[0] ? found : "(no readable default.xbe)",
-             SGO_XBE_SHA1);
+             AGT_XBE_SHA1);
     error_box(msg);
     return 0;
 }
@@ -128,7 +128,7 @@ static void progress_open(Progress *p, uint64_t total)
     wc.hInstance = GetModuleHandleA(NULL);
     wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
-    wc.lpszClassName = "SegaGTRecompImport";
+    wc.lpszClassName = "AgesGTOfflineImport";
     RegisterClassA(&wc);
     AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
     p->wnd = CreateWindowA(wc.lpszClassName, TITLE " - setting up your game",
@@ -192,21 +192,21 @@ static int import_iso(const char *exe_dir, const char *iso, char *game_dir, size
 
     snprintf(what, sizeof what, "\"%s\"", base ? base + 1 : iso);
     fprintf(stderr, "[IMPORT] disc image %s\n", iso);
-    x = sgo_xiso_open(iso, err, sizeof err);
+    x = agt_xiso_open(iso, err, sizeof err);
     if (!x) {
         snprintf(msg, sizeof msg, "Could not read %s as an Xbox disc image.\n\n%s", what, err);
         error_box(msg);
         return 0;
     }
-    xbe = sgo_xiso_read_root_file(x, "default.xbe", &xbe_size);
+    xbe = agt_xiso_read_root_file(x, "default.xbe", &xbe_size);
     if (!check_xbe(xbe, xbe_size, what)) {
         free(xbe);
-        sgo_xiso_close(x);
+        agt_xiso_close(x);
         return 0;
     }
     free(xbe);
 
-    total = sgo_xiso_total_bytes(x);
+    total = agt_xiso_total_bytes(x);
     if (GetDiskFreeSpaceExA(exe_dir, &free_bytes, NULL, NULL)
         && free_bytes.QuadPart < total + (64ull << 20)) {
         snprintf(msg, sizeof msg,
@@ -214,16 +214,16 @@ static int import_iso(const char *exe_dir, const char *iso, char *game_dir, size
                  "Needed: %.1f GB\nFree:   %.1f GB",
                  (double)total / 1073741824.0, (double)free_bytes.QuadPart / 1073741824.0);
         error_box(msg);
-        sgo_xiso_close(x);
+        agt_xiso_close(x);
         return 0;
     }
 
     snprintf(dest, sizeof dest, "%s\\game", exe_dir);
     snprintf(partial, sizeof partial, "%s\\game.partial", exe_dir);
     progress_open(&p, total);
-    rc = sgo_xiso_extract_all(x, partial, progress_step, &p, err, sizeof err);
+    rc = agt_xiso_extract_all(x, partial, progress_step, &p, err, sizeof err);
     progress_close(&p);
-    sgo_xiso_close(x);
+    agt_xiso_close(x);
     if (rc != 0) {
         if (!p.cancel) {
             snprintf(msg, sizeof msg, "Copying the game stopped.\n\n%s", err);
@@ -288,7 +288,7 @@ static int ask_for_game(char *path, size_t n)
     return GetOpenFileNameA(&ofn) != 0;
 }
 
-int sgo_game_import(const char *exe_dir, const char *from, char *game_dir, size_t n)
+int agt_game_import(const char *exe_dir, const char *from, char *game_dir, size_t n)
 {
     char path[MAX_PATH];
 
