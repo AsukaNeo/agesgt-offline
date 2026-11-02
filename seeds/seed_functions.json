@@ -18,5 +18,130 @@
   "start": "0x001F0C22",
   "observed": true,
   "note": "Indirect-call target observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x0006DD80",
+  "observed": true,
+  "note": "Indirect-call target observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x00018540",
+  "observed": false,
+  "note": "Data pointer at 0x0029958C into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x0002C5E0",
+  "observed": false,
+  "note": "Data pointer at 0x0002C1F9 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x0006C1B0",
+  "observed": false,
+  "note": "Data pointer at 0x0006BBF4 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x00077CD0",
+  "observed": false,
+  "note": "Data pointer at 0x00077CC6 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x0007E310",
+  "observed": false,
+  "note": "Data pointer at 0x0007D7F2 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x0008A640",
+  "observed": false,
+  "note": "Data pointer at 0x0008A508 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x0009BFE0",
+  "observed": false,
+  "note": "Data pointer at 0x0009BFC7 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x000C0360",
+  "observed": false,
+  "note": "Data pointer at 0x000C02F3 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x000D7FB0",
+  "observed": false,
+  "note": "Data pointer at 0x000D5BC4 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x000FE190",
+  "observed": false,
+  "note": "Data pointer at 0x000FDF05 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x001186D0",
+  "observed": false,
+  "note": "Data pointer at 0x00117E39 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x00120B90",
+  "observed": false,
+  "note": "Data pointer at 0x00120A96 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x00130F10",
+  "observed": false,
+  "note": "Data pointer at 0x001309DE into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x00138B60",
+  "observed": false,
+  "note": "Data pointer at 0x001387A0 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x00146330",
+  "observed": false,
+  "note": "Data pointer at 0x00146B38 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x0015BE50",
+  "observed": false,
+  "note": "Data pointer at 0x0015BDB3 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x0015C350",
+  "observed": false,
+  "note": "Data pointer at 0x0015C2B3 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x0015CE20",
+  "observed": false,
+  "note": "Data pointer at 0x0015CD83 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x00184F50",
+  "observed": false,
+  "note": "Data pointer at 0x00184E26 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x001A91D0",
+  "observed": false,
+  "note": "Data pointer at 0x001A9183 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x001B14D0",
+  "observed": false,
+  "note": "Data pointer at 0x001B1499 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x001BC180",
+  "observed": false,
+  "note": "Data pointer at 0x001BC0F9 into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x00205D20",
+  "observed": false,
+  "note": "Data pointer at 0x00205A0A into uncovered code (vtable_seeds.py)."
+ },
+ {
+  "start": "0x00042580",
+  "observed": true,
+  "note": "Called through a pointer in a race; was 64,988 failed calls a run."
  }
 ]

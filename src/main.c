@@ -150,6 +150,24 @@ static void agt_default_env(void)
         /* Address space above RAM, tracked page by page (UC2's allocator
          * needed it; harmless here, and VirtualQuery answers truthfully). */
         { "RECOMP_EXT_VMA",         "1" },
+        /* The image runs to 0x00E5FBC0 (a 9 MB BSS). Contiguous blocks placed
+         * on its pages give one physical number two meanings: XAPI's OHCI
+         * descriptors at 0x80858000 read back as zeroed BSS, the pad never
+         * enumerated, and the game sat on a black screen after the logos. */
+        { "RECOMP_CONTIG_AVOID_IMAGE", "1" },
+        /* Its D3D draws screen-space vertices through a vertex program, so a
+         * fixed-function batch is always 3D: the showroom's walls and car
+         * looked like pixels to the executor's size test. */
+        { "RECOMP_FF_ALWAYS_3D",    "1" },
+        /* 3D goes to a 640x576 target that is copied to the 640x480 back buffer
+         * under the UI: only the back buffers are frames. */
+        { "RECOMP_SHOW_SIZE",       "640x480" },
+        /* Its cars are lit and reflect through fixed-function texgen. */
+        { "RECOMP_FF_LIGHTING",     "1" },
+        /* Reflection maps are 16-bit targets, which only the CPU draws: each
+         * face redraws one flip in 12, 47-54 fps in a race (every flip: 23). */
+        { "RECOMP_16BIT_EVERY",     "12" },
+
     };
     size_t i;
     for (i = 0; i < sizeof defaults / sizeof defaults[0]; i++)
@@ -538,6 +556,24 @@ extern MCPXAPUState *g_apu_state;
 
 static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
 {
+    {   /* Anything else fatal: name it before the process goes quietly. */
+        DWORD code = ep->ExceptionRecord->ExceptionCode;
+        if (code >= 0xC0000000u && code != EXCEPTION_ACCESS_VIOLATION) {
+            uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
+            uintptr_t *sp = (uintptr_t *)ep->ContextRecord->Rsp;
+            IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+            uintptr_t end = base + nt->OptionalHeader.SizeOfImage;
+            int i, shown = 0;
+            fprintf(stderr, "[CRASH] exception %08lX at rip rva 0x%llX, rsp %p, guest esp=0x%08X\n", code,
+                    (unsigned long long)(ep->ContextRecord->Rip - base), (void *)sp, g_esp);
+            for (i = 0; i < 2048 && shown < 40; i++)
+                if (sp[i] >= base && sp[i] < end) {
+                    fprintf(stderr, "    [%d] rip rva 0x%llX\n", i, (unsigned long long)(sp[i] - base));
+                    shown++;
+                }
+            fflush(stderr);
+        }
+    }
     if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
         uintptr_t fault_addr = ep->ExceptionRecord->ExceptionInformation[1];
 
@@ -803,6 +839,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
      * (0x00209E61: mov esi,[0x002136A8]; mov eax,[esi+0x30]; mov ecx,[eax]):
      * mirror MEM32(device+0x2C) into *(device+0x30). XDK 5659 already has
      * the 5849 layout, 4 bytes below 4627/4721's. */
+    /* CRI's file layer (NWFSX, sub_001A2130) calls ReadFileEx and then
+     * SleepEx(INFINITE, alertable). A completion run inside the read has
+     * nothing left to wake that sleep: the game parked in state 12 of
+     * sub_0005AC70 waiting for its AFS table, black, for good. */
+    { extern void xbox_SetDeferredIoApc(int on); xbox_SetDeferredIoApc(1); }
     xbox_Nv2aMirrorFence(0x002136A8, 0x2C, 0x30);
 
     /* Arm the hang watchdog. Does nothing unless RECOMP_WATCHDOG_SECS is set,

@@ -20,4 +20,4 @@ fi
 py -3 -m tools.disasm "$XBE" --analysis-json $AJ --text-only --extra-sections $SECTIONS --seed-functions "$ROOT/seeds/seed_functions.json" | tail -5
 py -3 -m tools.func_id "$XBE" | tail -3
 py -3 -m tools.abi_analysis "$XBE" | tail -3
-py -3 -m tools.recomp "$XBE" --all --split 250 --back-edge-yield --cxx-eh $SPIN --gen-dir "$ROOT/src/recomp/gen" --exclude-manual "$ROOT/src/recomp_manual.c" 2>&1 | tail -8
+py -3 -m tools.recomp "$XBE" --all --split 250 --back-edge-yield --cxx-eh --entry-stubs $SPIN --gen-dir "$ROOT/src/recomp/gen" --exclude-manual "$ROOT/src/recomp_manual.c" 2>&1 | tail -8
