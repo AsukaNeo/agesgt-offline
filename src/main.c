@@ -164,9 +164,9 @@ static void agt_default_env(void)
         { "RECOMP_SHOW_SIZE",       "640x480" },
         /* Its cars are lit and reflect through fixed-function texgen. */
         { "RECOMP_FF_LIGHTING",     "1" },
-        /* Reflection maps are 16-bit targets, which only the CPU draws: each
-         * face redraws one flip in 12, 47-54 fps in a race (every flip: 23). */
-        { "RECOMP_16BIT_EVERY",     "12" },
+        /* Reflection cube maps and car shadows are R5G6B5 targets, all drawn
+         * and sampled on the GPU. */
+        { "RECOMP_GPU_16BIT",       "1" },
 
     };
     size_t i;

@@ -143,5 +143,20 @@
   "start": "0x00042580",
   "observed": true,
   "note": "Called through a pointer in a race; was 64,988 failed calls a run."
+ },
+ {
+  "start": "0x000C0370",
+  "observed": true,
+  "note": "Career garage task, reached via immediate at 0xC5245; a jump table before it decoded as junk code that overlaps it. Unresolved: black screen with audio."
+ },
+ {
+  "start": "0x0019CF80",
+  "observed": false,
+  "note": "Referenced from code at 0x19CFAC, follows a ret; same overlap class."
+ },
+ {
+  "start": "0x00143F80",
+  "observed": false,
+  "note": "Referenced from code at 0x1456E0, follows int3 padding; same overlap class."
  }
 ]
