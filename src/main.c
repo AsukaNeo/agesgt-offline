@@ -652,6 +652,120 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
 
 /* ── WinMain ───────────────────────────────────────────────── */
 
+/* The stall report.
+ *
+ * Now and then (about one run in 20) the title stops for good on a loading
+ * screen: the window keeps its last frame, the music goes on, and no frame
+ * follows. The last thing in the log is CRI's file layer being asked for the
+ * next audio stream, a read that never starts. It has not been caught live,
+ * and a player who meets it has no console. So: when no frame has arrived for
+ * AGT_STALL_SECS (10), write agesgt_stall.txt beside xbox_kernel.log with
+ * every thread's stack as image offsets and the recent indirect calls, once
+ * per stall. tools/debug/stall.py names the offsets through the link map. */
+#include <tlhelp32.h>
+
+extern uint32_t xbox_FramebufferWindowLastFrameMs(void);
+
+static void agt_stall_report(FILE *f, DWORD quiet_ms)
+{
+    extern volatile uint32_t g_icall_trace[16];
+    extern volatile uint32_t g_icall_trace_idx;
+    uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    uintptr_t end = base + nt->OptionalHeader.SizeOfImage;
+    DWORD self = GetCurrentThreadId(), pid = GetCurrentProcessId();
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 te;
+    SYSTEMTIME now;
+    int k;
+
+    GetLocalTime(&now);
+    fprintf(f, "AgesGT Offline stall report, %04u-%02u-%02u %02u:%02u:%02u: no frame for %lu ms\n",
+            now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, quiet_ms);
+    fprintf(f, "recent ICALL targets:");
+    for (k = 0; k < 16; k++)
+        fprintf(f, " %08X", g_icall_trace[(g_icall_trace_idx + k) & 15]);
+    fprintf(f, "\n");
+    if (snap == INVALID_HANDLE_VALUE)
+        return;
+    te.dwSize = sizeof te;
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+        HANDLE h;
+        CONTEXT ctx;
+        if (te.th32OwnerProcessID != pid || te.th32ThreadID == self)
+            continue;
+        h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, te.th32ThreadID);
+        if (!h)
+            continue;
+        memset(&ctx, 0, sizeof ctx);
+        ctx.ContextFlags = CONTEXT_CONTROL;
+        if (SuspendThread(h) != (DWORD)-1) {
+            if (GetThreadContext(h, &ctx)) {
+                /* The stack is scanned, not unwound: old return addresses
+                 * come out too, so read it as "what is on this stack". */
+                uintptr_t *sp = (uintptr_t *)ctx.Rsp;
+                MEMORY_BASIC_INFORMATION mbi;
+                size_t words = 0, i;
+                int shown = 0;
+                if (VirtualQuery(sp, &mbi, sizeof mbi))
+                    words = ((uintptr_t)mbi.BaseAddress + mbi.RegionSize - (uintptr_t)sp) / sizeof *sp;
+                if (words > 0x1000)
+                    words = 0x1000;
+                fprintf(f, "thread %lu: rip", te.th32ThreadID);
+                if (ctx.Rip >= base && ctx.Rip < end)
+                    fprintf(f, " +%llX", (unsigned long long)(ctx.Rip - base));
+                else
+                    fprintf(f, " %p", (void *)ctx.Rip);
+                fprintf(f, " | stack");
+                for (i = 0; i < words && shown < 48; i++)
+                    if (sp[i] >= base && sp[i] < end) {
+                        fprintf(f, " +%llX", (unsigned long long)(sp[i] - base));
+                        shown++;
+                    }
+                fprintf(f, "\n");
+            }
+            ResumeThread(h);
+        }
+        CloseHandle(h);
+    }
+    CloseHandle(snap);
+}
+
+static DWORD WINAPI agt_stall_thread(LPVOID unused)
+{
+    const char *v = getenv("AGT_STALL_SECS");
+    DWORD limit = (DWORD)(v ? atoi(v) : 10) * 1000u;
+    int reported = 0;
+    (void)unused;
+    if (!limit)
+        return 0;
+    for (;;) {
+        uint32_t last;
+        DWORD quiet;
+        Sleep(1000);
+        last = xbox_FramebufferWindowLastFrameMs();
+        if (!last)
+            continue;                       /* no frame yet: still starting */
+        quiet = GetTickCount() - last;
+        if (quiet < limit) {
+            reported = 0;
+            continue;
+        }
+        if (reported)
+            continue;
+        reported = 1;
+        {
+            FILE *f = fopen("agesgt_stall.txt", "a");
+            if (f) {
+                agt_stall_report(f, quiet);
+                fclose(f);
+            }
+            fprintf(stderr, "[STALL] no frame for %lu ms: agesgt_stall.txt written\n", quiet);
+            fflush(stderr);
+        }
+    }
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                    LPSTR lpCmdLine, int nCmdShow)
 {
@@ -844,6 +958,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
      * nothing left to wake that sleep: the game parked in state 12 of
      * sub_0005AC70 waiting for its AFS table, black, for good. */
     { extern void xbox_SetDeferredIoApc(int on); xbox_SetDeferredIoApc(1); }
+    CloseHandle(CreateThread(NULL, 0, agt_stall_thread, NULL, 0, NULL));
     xbox_Nv2aMirrorFence(0x002136A8, 0x2C, 0x30);
 
     /* Arm the hang watchdog. Does nothing unless RECOMP_WATCHDOG_SECS is set,

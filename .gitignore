@@ -37,3 +37,5 @@ build-status.txt
 *.stderr
 # ./run.sh output
 logs/
+# stall reports (src/main.c), local
+agesgt_stall.txt
