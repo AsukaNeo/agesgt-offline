@@ -1,3 +1,18 @@
+<p align="center">
+  <img src="assets/agesgt-offline-logo.png" alt="AgesGT Offline" width="640">
+</p>
+
+<p align="center">
+  <b><i>Sega GT Online</i> for the original Xbox, recompiled to run natively on Windows.</b><br>
+  You bring your own copy of the game.
+</p>
+
+<p align="center">
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-blue">
+  <img alt="Original: Xbox" src="https://img.shields.io/badge/original-Xbox-107C10">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-lightgrey"></a>
+</p>
+
 # AgesGT Offline
 
 A static recompilation of *Sega GT Online* (Xbox, 2004) on xboxrecomp: the
