@@ -62,3 +62,15 @@ endif()
 
 set(AGT_VERSION "dev" CACHE STRING "Version shown on the launcher")
 target_compile_definitions(${PROJECT_NAME} PRIVATE AGT_VERSION="${AGT_VERSION}")
+
+# The exe's icon, the F10 overlay's logo and the launcher's title card, from
+# assets/ (src/agesgt.rc.in). Absolute paths, so rc.exe finds them from any
+# folder. The version in the four numbers a VERSIONINFO takes: "dev" is 0,0,0,0.
+set(AGT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/agesgt-offline.ico")
+set(AGT_LOGO "${CMAKE_CURRENT_SOURCE_DIR}/assets/agesgt-offline-logo.png")
+set(AGT_VERSION_RC "0,0,0,0")
+if(AGT_VERSION MATCHES "([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+    set(AGT_VERSION_RC "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0")
+endif()
+configure_file(src/agesgt.rc.in ${CMAKE_CURRENT_BINARY_DIR}/agesgt.rc @ONLY)
+target_sources(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/agesgt.rc)

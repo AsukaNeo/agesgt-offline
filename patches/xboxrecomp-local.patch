@@ -17765,7 +17765,7 @@ index 3fafbe7..6107000 100644
  target_include_directories(xbox_video PUBLIC
      ${CMAKE_CURRENT_SOURCE_DIR}
 diff --git a/src/video/fb_present.c b/src/video/fb_present.c
-index cee70c0..a977d6a 100644
+index cee70c0..96bd244 100644
 --- a/src/video/fb_present.c
 +++ b/src/video/fb_present.c
 @@ -7,28 +7,84 @@
@@ -18503,7 +18503,7 @@ index cee70c0..a977d6a 100644
      }
      return DefWindowProcA(h, m, w, l);
  }
-@@ -454,206 +772,2513 @@ int xbox_FramebufferDumpBmp(const char *path)
+@@ -454,206 +772,2516 @@ int xbox_FramebufferDumpBmp(const char *path)
      return 0;
  }
  
@@ -20847,6 +20847,9 @@ index cee70c0..a977d6a 100644
 +        wc.lpfnWndProc   = fb_wndproc;
 +        wc.hInstance     = GetModuleHandleA(NULL);
 +        wc.hCursor       = LoadCursorA(NULL, IDC_ARROW);
++        /* The project's icon (an ICON resource RECOMP_ICON) on the title bar
++         * and taskbar, where the exe has one (as Exonerated's toolkit). */
++        wc.hIcon         = LoadIconA(wc.hInstance, "RECOMP_ICON");
 +        wc.lpszClassName = "XboxRecompFramebuffer";
 +        RegisterClassA(&wc);
 +    }

@@ -1,0 +1,39 @@
+/* Resources linked into the exe (CMakeLists.txt configures this file).
+ *
+ * RECOMP_ICON: the exe's icon, also on the window and taskbar.
+ * RECOMP_OVERLAY_LOGO: the project art, at the left of the F10 settings
+ * overlay (xboxrecomp src/video/fb_present.c).
+ * RECOMP_TITLE_CARD: the wordmark on the launcher's title card.
+ * Embedded so a packaged build needs no assets folder beside it. */
+#include <winver.h>
+
+RECOMP_ICON ICON "@AGT_ICON@"
+RECOMP_OVERLAY_LOGO RCDATA "@AGT_LOGO@"
+RECOMP_TITLE_CARD RCDATA "@AGT_LOGO@"
+
+/* What Explorer shows under Properties > Details. */
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     @AGT_VERSION_RC@
+PRODUCTVERSION  @AGT_VERSION_RC@
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "AsukaNeo"
+            VALUE "FileDescription",  "AgesGT Offline - Sega GT Online for Windows"
+            VALUE "FileVersion",      "@AGT_VERSION@"
+            VALUE "InternalName",     "AgesGT Offline"
+            VALUE "LegalCopyright",   "AgesGT Offline is MIT licensed. Sega GT belongs to its rights holders."
+            VALUE "OriginalFilename", "agesgt_offline.exe"
+            VALUE "ProductName",      "AgesGT Offline"
+            VALUE "ProductVersion",   "@AGT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
