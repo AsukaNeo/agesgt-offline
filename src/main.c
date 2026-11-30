@@ -167,6 +167,13 @@ static void agt_default_env(void)
         /* Reflection cube maps and car shadows are R5G6B5 targets, all drawn
          * and sampled on the GPU. */
         { "RECOMP_GPU_16BIT",       "1" },
+        /* Answer D3D's flush kick (0x100410 bit 16) the moment it is written.
+         * Answered only between the walker's commands, the main thread spent
+         * ~60% of a race spinning in it (sub_00209C80) while the GPU thread
+         * drew, and races ran at 40-55 fps; with it they hold 60. Keep the
+         * fence early: RECOMP_FENCE_LATE freezes this game before its first
+         * frame. */
+        { "RECOMP_KICK_TRAP",       "1" },
 
     };
     size_t i;
