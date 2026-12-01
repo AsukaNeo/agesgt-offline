@@ -174,6 +174,11 @@ static void agt_default_env(void)
          * fence early: RECOMP_FENCE_LATE freezes this game before its first
          * frame. */
         { "RECOMP_KICK_TRAP",       "1" },
+        /* The widescreen video flag sends the game to the dashboard with an
+         * error at boot (launch data type 1, reason 1), which looked like a
+         * crash after changing settings. Hide the option until that's
+         * understood. */
+        { "RECOMP_NO_WIDESCREEN",   "1" },
 
     };
     size_t i;

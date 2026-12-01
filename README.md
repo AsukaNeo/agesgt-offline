@@ -18,9 +18,10 @@
 A static recompilation of *Sega GT Online* (Xbox, 2004) on xboxrecomp: the
 game's own code, translated to C and built for Windows. No emulator.
 
-> **Early development.** Quick Battle races and the career up to My Garage
-> work, at 60 fps. Car shadows, some flickering textures and the other modes
-> are still being worked on. There is no download yet.
+> **Beta.** Races and the career play at 60 fps. Car shadows don't draw
+> properly yet and widescreen is off. Downloads are on the
+> [releases page](https://github.com/AsukaNeo/agesgt-offline/releases); if you
+> hit something, please [open an issue](https://github.com/AsukaNeo/agesgt-offline/issues).
 
 You need your own copy of the game: `default.xbe` must match SHA-1
 `4e074f964a653c17e105ba578d40b06b0af53f92` (USA). Nothing from the game is in
@@ -35,9 +36,22 @@ this repository. Xbox Live is gone, so the online parts are not supported:
   lighting, reflection cube maps and shadow targets.
 - Races hold 60 fps: D3D's pushbuffer flush is answered the moment the game
   asks (`RECOMP_KICK_TRAP`, on by default).
-- Open: car shadows are fainter than they should be, some textures and models
-  flicker, saves, audio and the other modes are untested, and a rare hang
-  after the title screen (a stall report is written to `agesgt_stall.txt`).
+- Open: car shadows are only a faint footprint under the player's car, and
+  the widescreen video flag sends the game to the dashboard at boot, so the
+  option is hidden (`RECOMP_NO_WIDESCREEN`). A rare hang after the title
+  screen writes a stall report to `agesgt_stall.txt`.
+
+## Playing a release
+
+Unzip it, start `agesgt_offline.exe` and choose your disc image (.iso) or
+`default.xbe` when it asks; it checks the release and copies the game into
+the `game` folder. F10 opens the settings, F11 switches to full screen, F12
+takes a screenshot. Saves go in the `saves` folder beside the exe.
+
+Release zips are built on a machine with the game, from clean checkouts:
+`py -3 tools/make_release.py --version <v> --xbe game/default.xbe` builds
+with `AGT_RELEASE=ON`, zips an allow-list and checks that no piece of the
+game's program is inside the exe.
 
 ## Building
 

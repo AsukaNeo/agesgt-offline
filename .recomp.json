@@ -1,0 +1,47 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Sega GT Online",
+  "wikidata": "Q140529680",
+  "system": "Xbox",
+  "type": "recomp",
+  "original": {
+    "region": "USA",
+    "sha1": "4e074f964a653c17e105ba578d40b06b0af53f92"
+  },
+  "project": "AgesGT Offline",
+  "status": "released",
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": "Xboxrecomp",
+  "approach": "Static recompilation of the XBE to C with xboxrecomp; NV2A pushbuffers drawn by a Direct3D 11 back end, with the cars' fixed-function lighting, reflection cube maps and 16-bit shadow targets on the GPU",
+  "started": "2026-10-28",
+  "maintainers": [
+    {
+      "name": "AsukaNeo",
+      "link": "https://github.com/AsukaNeo"
+    }
+  ],
+  "links": [
+    {
+      "label": "Download",
+      "url": "https://github.com/AsukaNeo/agesgt-offline/releases"
+    },
+    {
+      "label": "Source",
+      "url": "https://github.com/AsukaNeo/agesgt-offline"
+    }
+  ],
+  "tags": [
+    "beta",
+    "upscaling",
+    "launcher",
+    "high-framerate"
+  ],
+  "help": [
+    "Car shadows (only a faint footprint under the player's car)",
+    "The widescreen video flag sends the game to the dashboard",
+    "Testing on more graphics cards"
+  ],
+  "notes": "Beta (0.9). Races and the career play at 60 fps on a Direct3D 11 renderer, up to 4x the Xbox resolution, with frame rates above 60 and frame generation. Title card with settings, F10 overlay, controller with rumble, keyboard. Xbox Live is gone, so online modes are not supported. Needs your own North American copy. Known: car shadows don't draw properly, and widescreen is off for now."
+}

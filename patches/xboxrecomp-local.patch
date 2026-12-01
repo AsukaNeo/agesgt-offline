@@ -17765,7 +17765,7 @@ index 3fafbe7..6107000 100644
  target_include_directories(xbox_video PUBLIC
      ${CMAKE_CURRENT_SOURCE_DIR}
 diff --git a/src/video/fb_present.c b/src/video/fb_present.c
-index cee70c0..96bd244 100644
+index cee70c0..f5dda4d 100644
 --- a/src/video/fb_present.c
 +++ b/src/video/fb_present.c
 @@ -7,28 +7,84 @@
@@ -18036,7 +18036,7 @@ index cee70c0..96bd244 100644
          memcpy(dst, s_present[s_present_idx],
                 (size_t)s_fb_width * s_fb_height * 4);
          copied = 1;
-@@ -241,76 +296,359 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
+@@ -241,76 +296,364 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
      InterlockedExchange(&s_frame_draws, (LONG)draws);
  }
  
@@ -18257,6 +18257,11 @@ index cee70c0..96bd244 100644
 +    if (s_cfg.render_scale < 1 || s_cfg.render_scale > 4)
 +        s_cfg.render_scale = 1;
 +    s_cfg.widescreen = cfg_int("RECOMP_WIDESCREEN", "widescreen", 0) != 0;
++    /* RECOMP_NO_WIDESCREEN=1: a title that can't take the widescreen video
++     * flag (Sega GT Online boots to the dashboard with an error when it is
++     * set). The ini's value is ignored and the Widescreen row hidden. */
++    if (getenv("RECOMP_NO_WIDESCREEN") && strcmp(getenv("RECOMP_NO_WIDESCREEN"), "0"))
++        s_cfg.widescreen = 0;
 +    {
 +        int a = cfg_int("RECOMP_ANISOTROPY", "anisotropy", 0);
 +        s_cfg.anisotropy = a >= 16 ? 16 : a >= 8 ? 8 : a >= 4 ? 4 : a >= 2 ? 2 : 0;
@@ -18448,7 +18453,7 @@ index cee70c0..96bd244 100644
          /* RECOMP_KEY_TRACE: each key as it arrives, edge-triggered.
           *
           * The obvious diagnostic -- sampling which keys are held, once a
-@@ -332,43 +670,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
+@@ -332,43 +675,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
      case WM_KEYUP:
      case WM_SYSKEYUP:
          xbox_InputKeySet((int)w, 0);
@@ -18503,7 +18508,7 @@ index cee70c0..96bd244 100644
      }
      return DefWindowProcA(h, m, w, l);
  }
-@@ -454,206 +772,2516 @@ int xbox_FramebufferDumpBmp(const char *path)
+@@ -454,206 +777,2524 @@ int xbox_FramebufferDumpBmp(const char *path)
      return 0;
  }
  
@@ -18628,40 +18633,9 @@ index cee70c0..96bd244 100644
 -    BITMAPINFO bi;
 -    RECT r;
 -    int fb_pinned;
-+    int n = 0, i;
-+    if (s_launcher == LAUNCHER_CARD) {
-+        rows[n++] = OV_PLAY;
-+        rows[n++] = OV_SETTINGS;
-+        rows[n++] = OV_EXIT;
-+        return n;
-+    }
-+    for (i = OV_FULLSCREEN; i <= OV_SQUARE; i++)
-+        rows[n++] = i;
-+    if (xbox_PathHasIntroMovies())
-+        rows[n++] = OV_SKIPINTRO;
-+    if (s_launcher) {
-+        rows[n++] = OV_BACK;
-+        return n;
-+    }
-+    rows[n++] = OV_SCREENSHOT;
-+    rows[n++] = OV_SAVE;
-+    if (restart_pending())
-+        rows[n++] = OV_RESTART;
-+    rows[n++] = OV_EXIT;
-+    rows[n++] = OV_CLOSE;
-+    return n;
-+}
- 
+-
 -    (void)unused;
-+/* The item under the selection, keeping the selection on the list. */
-+static int ov_current(void)
-+{
-+    int rows[OV_MAX_ROWS], n = ov_rows(rows);
-+    if (s_ov.sel >= n) s_ov.sel = n - 1;
-+    if (s_ov.sel < 0) s_ov.sel = 0;
-+    return rows[s_ov.sel];
-+}
- 
+-
 -    {
 -        WNDCLASSA wc;
 -        memset(&wc, 0, sizeof(wc));
@@ -18670,83 +18644,14 @@ index cee70c0..96bd244 100644
 -        wc.hCursor       = LoadCursorA(NULL, IDC_ARROW);
 -        wc.lpszClassName = "XboxRecompFramebuffer";
 -        RegisterClassA(&wc);
-+static const char *filter_name(int f)
-+{
-+    return f == FILTER_NEAREST ? "nearest" : f == FILTER_BILINEAR ? "bilinear"
-+                                                                  : "sharp";
-+}
-+
-+static const char *scale_name(int s)
-+{
-+    return s == SCALE_INTEGER ? "integer" : s == SCALE_STRETCH ? "stretch"
-+                                                               : "fit";
-+}
-+
-+static void ov_item(int i, const char **label, char *value, size_t n)
-+{
-+    static const char *const labels[OV_ITEMS] = {
-+        "Fullscreen", "VSync", "Filter", "Scale", "Renderer", "Render resolution",
-+        "Widescreen (16:9)", "Anisotropic filtering", "Sharpening", "FXAA",
-+        "Frame generation", "FPS counter", "Rumble", "Stick dead zone", "Square stick", "Skip intro movies", "Take screenshot",
-+        "Save settings", "Restart now to apply", "Exit to Windows", "Close",
-+        "Play", "Settings", "Back"
-+    };
-+    if (s_gpu_pending < 0)
-+        s_gpu_pending = s_cfg.gpu;
-+    if (s_wide_pending < 0)
-+        s_wide_pending = s_cfg.widescreen;
-+    *label = labels[i];
-+    value[0] = 0;
-+    switch (i) {
-+    case OV_FULLSCREEN: snprintf(value, n, "%s", s_is_fullscreen ? "On" : "Off"); break;
-+    case OV_VSYNC:      snprintf(value, n, "%s", s_cfg.vsync ? "On" : "Off"); break;
-+    case OV_FILTER:     snprintf(value, n, "%s", s_cfg.filter == FILTER_SHARP ? "Sharp"
-+                                 : s_cfg.filter == FILTER_BILINEAR ? "Bilinear" : "Nearest"); break;
-+    case OV_SCALE:      snprintf(value, n, "%s", s_cfg.scale == SCALE_FIT ? "Fit (4:3)"
-+                                 : s_cfg.scale == SCALE_INTEGER ? "Integer" : "Stretch"); break;
-+    case OV_GPU:
-+        snprintf(value, n, "%s%s", s_gpu_pending ? "GPU" : "Software",
-+                 s_gpu_pending != s_cfg.gpu ? " (restart)" : "");
-+        break;
-+    case OV_RENDER:
-+        if (!s_cfg.gpu)
-+            snprintf(value, n, "%dx (GPU renderer only)", s_cfg.render_scale);
-+        else
-+            snprintf(value, n, "%dx (%ux%u)", s_cfg.render_scale,
-+                     s_fb_width * (uint32_t)s_cfg.render_scale,
-+                     s_fb_height * (uint32_t)s_cfg.render_scale);
-+        break;
-+    case OV_WIDE:
-+        snprintf(value, n, "%s%s", s_wide_pending ? "On" : "Off",
-+                 s_wide_pending != s_cfg.widescreen ? " (restart)" : "");
-+        break;
-+    case OV_ANISO:
-+        if (s_cfg.anisotropy)
-+            snprintf(value, n, "%dx%s", s_cfg.anisotropy, s_cfg.gpu ? "" : " (GPU renderer only)");
-+        else
-+            snprintf(value, n, "Off (game's own)");
-+        break;
-+    case OV_SHARPEN:
-+        if (s_cfg.sharpen) snprintf(value, n, "%d%%", s_cfg.sharpen);
-+        else               snprintf(value, n, "Off");
-+        break;
-+    case OV_FXAA:      snprintf(value, n, "%s", s_cfg.fxaa ? "On" : "Off"); break;
-+    case OV_FRAMEGEN:
-+        snprintf(value, n, "%s%s", s_cfg.frame_gen == FG_MOTION ? "Motion"
-+                 : s_cfg.frame_gen == FG_BLEND ? "Blend" : "Off",
-+                 s_cfg.frame_gen && !s_cfg.gpu ? " (GPU renderer only)" : "");
-+        break;
-+    case OV_FPS:      snprintf(value, n, "%s", s_cfg.fps_counter ? "On" : "Off"); break;
-+    case OV_RUMBLE:     snprintf(value, n, "%s", xbox_InputGetRumble() ? "On" : "Off"); break;
-+    case OV_SQUARE:     snprintf(value, n, "%s", xbox_InputGetSquareStick() ? "On" : "Off"); break;
-+    case OV_SKIPINTRO:  snprintf(value, n, "%s", xbox_PathGetSkipIntros() ? "On" : "Off"); break;
-+    case OV_DEADZONE: {
-+        int dz = xbox_InputGetDeadZone();
-+        if (dz) snprintf(value, n, "%d%%", (dz * 100 + 16383) / 32767);
-+        else    snprintf(value, n, "Off (game's own)");
-+        break;
++    int n = 0, i;
++    if (s_launcher == LAUNCHER_CARD) {
++        rows[n++] = OV_PLAY;
++        rows[n++] = OV_SETTINGS;
++        rows[n++] = OV_EXIT;
++        return n;
      }
--    {
+     {
 -        /* RECOMP_WINDOW_SCALE (1-8, default 2, as in the SDL window): the
 -         * client area is the frame times this, made smaller until the window
 -         * fits the desktop work area, and centred on it. */
@@ -18765,76 +18670,43 @@ index cee70c0..96bd244 100644
 -            if (scale <= 1 || (r.right - r.left <= work.right - work.left
 -                               && r.bottom - r.top <= work.bottom - work.top))
 -                break;
--        }
++        static int no_wide = -1;                          /* RECOMP_NO_WIDESCREEN */
++        if (no_wide < 0) {
++            const char *v = getenv("RECOMP_NO_WIDESCREEN");
++            no_wide = v && strcmp(v, "0") != 0;
+         }
 -        hwnd = CreateWindowExA(0, "XboxRecompFramebuffer", "Xbox Recomp - Framebuffer",
 -                               WS_OVERLAPPEDWINDOW | WS_VISIBLE,
 -                               work.left + ((work.right - work.left) - (r.right - r.left)) / 2,
 -                               work.top + ((work.bottom - work.top) - (r.bottom - r.top)) / 2,
 -                               r.right - r.left, r.bottom - r.top,
 -                               NULL, NULL, GetModuleHandleA(NULL), NULL);
++        for (i = OV_FULLSCREEN; i <= OV_SQUARE; i++)
++            if (!(no_wide && i == OV_WIDE))
++                rows[n++] = i;
      }
 -    if (!hwnd) {
 -        InterlockedExchange(&s_fb_running, 0);
 -        return 0;
-+}
-+
-+/* Write the current settings to the ini: the one read at start, or a new
-+ * <app>.ini in the working directory. quiet: no status line (the launcher
-+ * saves on its own when you leave its settings). */
-+static void ov_save_to_ini(int quiet)
-+{
-+    char v[16];
-+    int ok;
-+
-+    if (!s_ini[0]) {
-+        char cwd[MAX_PATH];
-+        if (!GetCurrentDirectoryA(sizeof cwd, cwd))
-+            cwd[0] = '.', cwd[1] = 0;
-+        snprintf(s_ini, sizeof s_ini, "%s\\%s.ini", cwd, s_cfg.app);
-     }
+-    }
 -    hdc = GetDC(hwnd);
 -    {
 -        const char *fs = getenv("RECOMP_FULLSCREEN");
 -        if (fs && *fs && *fs != '0')
 -            fb_toggle_fullscreen(hwnd);
-+    ok = WritePrivateProfileStringA("display", "vsync", s_cfg.vsync ? "1" : "0", s_ini);
-+    ok &= WritePrivateProfileStringA("display", "filter", filter_name(s_cfg.filter), s_ini);
-+    ok &= WritePrivateProfileStringA("display", "scale", scale_name(s_cfg.scale), s_ini);
-+    ok &= WritePrivateProfileStringA("display", "fullscreen", s_is_fullscreen ? "1" : "0", s_ini);
-+    ok &= WritePrivateProfileStringA("display", "fps_counter", s_cfg.fps_counter ? "1" : "0", s_ini);
-+    snprintf(v, sizeof v, "%d", s_cfg.window_scale);
-+    ok &= WritePrivateProfileStringA("display", "window_scale", v, s_ini);
-+    ok &= WritePrivateProfileStringA("display", "renderer",
-+                                     (s_gpu_pending < 0 ? s_cfg.gpu : s_gpu_pending)
-+                                         ? "gpu" : "software", s_ini);
-+    snprintf(v, sizeof v, "%d", s_cfg.render_scale);
-+    ok &= WritePrivateProfileStringA("display", "render_scale", v, s_ini);
-+    ok &= WritePrivateProfileStringA("display", "widescreen",
-+                                     (s_wide_pending < 0 ? s_cfg.widescreen : s_wide_pending) ? "1" : "0",
-+                                     s_ini);
-+    snprintf(v, sizeof v, "%d", s_cfg.anisotropy);
-+    ok &= WritePrivateProfileStringA("display", "anisotropy", v, s_ini);
-+    snprintf(v, sizeof v, "%d", s_cfg.sharpen);
-+    ok &= WritePrivateProfileStringA("display", "sharpen", v, s_ini);
-+    ok &= WritePrivateProfileStringA("display", "fxaa", s_cfg.fxaa ? "1" : "0", s_ini);
-+    ok &= WritePrivateProfileStringA("display", "frame_gen", frame_gen_name(s_cfg.frame_gen), s_ini);
-+    ok &= WritePrivateProfileStringA("input", "rumble", xbox_InputGetRumble() ? "1" : "0", s_ini);
-+    snprintf(v, sizeof v, "%d", xbox_InputGetDeadZone());
-+    ok &= WritePrivateProfileStringA("input", "deadzone", v, s_ini);
-+    ok &= WritePrivateProfileStringA("input", "square_stick", xbox_InputGetSquareStick() ? "1" : "0", s_ini);
 +    if (xbox_PathHasIntroMovies())
-+        ok &= WritePrivateProfileStringA("game", "skip_intros", xbox_PathGetSkipIntros() ? "1" : "0", s_ini);
-+    if (ok) {
-+        char msg[160];
-+        const char *base = strrchr(s_ini, '\\');
-+        snprintf(msg, sizeof msg, "Saved to %s", base ? base + 1 : s_ini);
-+        if (!quiet)
-+            ov_status(msg);
-+        fprintf(stderr, "  [FBWIN] settings saved to %s\n", s_ini);
-+    } else {
-+        ov_status("Could not save settings");
-+        fprintf(stderr, "  [FBWIN] could not write %s\n", s_ini);
++        rows[n++] = OV_SKIPINTRO;
++    if (s_launcher) {
++        rows[n++] = OV_BACK;
++        return n;
      }
++    rows[n++] = OV_SCREENSHOT;
++    rows[n++] = OV_SAVE;
++    if (restart_pending())
++        rows[n++] = OV_RESTART;
++    rows[n++] = OV_EXIT;
++    rows[n++] = OV_CLOSE;
++    return n;
 +}
  
 -    memset(&bi, 0, sizeof(bi));
@@ -18844,34 +18716,33 @@ index cee70c0..96bd244 100644
 -    bi.bmiHeader.biPlanes      = 1;
 -    bi.bmiHeader.biBitCount    = 32;
 -    bi.bmiHeader.biCompression = BI_RGB;
-+static void ov_save(void)
++/* The item under the selection, keeping the selection on the list. */
++static int ov_current(void)
 +{
-+    ov_save_to_ini(0);
++    int rows[OV_MAX_ROWS], n = ov_rows(rows);
++    if (s_ov.sel >= n) s_ov.sel = n - 1;
++    if (s_ov.sel < 0) s_ov.sel = 0;
++    return rows[s_ov.sel];
 +}
  
 -    s_rgb = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
 -    /* A window pinned to one address shows that memory and nothing else. */
 -    fb_pinned = getenv("RECOMP_FB_VA") != NULL;
-+/* Leave: the window thread tears down and ends the process, as when the
-+ * window is closed. */
-+static void request_exit(void)
++static const char *filter_name(int f)
 +{
-+    fprintf(stderr, "  [FBWIN] exit to Windows\n");
-+    InterlockedExchange(&s_fb_closed, 1);
-+    InterlockedExchange(&s_fb_running, 0);
++    return f == FILTER_NEAREST ? "nearest" : f == FILTER_BILINEAR ? "bilinear"
++                                                                  : "sharp";
 +}
  
 -    fprintf(stderr, "  [FBWIN] framebuffer window open (%ux%u)\n",
 -            s_fb_width, s_fb_height);
 -    if (gpu_present_enabled())
 -        gpu_present_init(hwnd, s_fb_width, s_fb_height);
-+/* "Restart now": save, start this program again (it opens on the launcher,
-+ * where there is one), and leave. The new copy writes to the same log. */
-+static void restart_program(void)
++static const char *scale_name(int s)
 +{
-+    char exe[MAX_PATH], cmd[MAX_PATH + 4];
-+    STARTUPINFOA si;
-+    PROCESS_INFORMATION pi;
++    return s == SCALE_INTEGER ? "integer" : s == SCALE_STRETCH ? "stretch"
++                                                               : "fit";
++}
  
 -    while (InterlockedCompareExchange(&s_fb_running, 1, 1)) {
 -        MSG msg;
@@ -18937,10 +18808,165 @@ index cee70c0..96bd244 100644
 -        }
 -        if (!paced)
 -            Sleep(16);                  /* D3D11's Present waited for vsync */
++static void ov_item(int i, const char **label, char *value, size_t n)
++{
++    static const char *const labels[OV_ITEMS] = {
++        "Fullscreen", "VSync", "Filter", "Scale", "Renderer", "Render resolution",
++        "Widescreen (16:9)", "Anisotropic filtering", "Sharpening", "FXAA",
++        "Frame generation", "FPS counter", "Rumble", "Stick dead zone", "Square stick", "Skip intro movies", "Take screenshot",
++        "Save settings", "Restart now to apply", "Exit to Windows", "Close",
++        "Play", "Settings", "Back"
++    };
++    if (s_gpu_pending < 0)
++        s_gpu_pending = s_cfg.gpu;
++    if (s_wide_pending < 0)
++        s_wide_pending = s_cfg.widescreen;
++    *label = labels[i];
++    value[0] = 0;
++    switch (i) {
++    case OV_FULLSCREEN: snprintf(value, n, "%s", s_is_fullscreen ? "On" : "Off"); break;
++    case OV_VSYNC:      snprintf(value, n, "%s", s_cfg.vsync ? "On" : "Off"); break;
++    case OV_FILTER:     snprintf(value, n, "%s", s_cfg.filter == FILTER_SHARP ? "Sharp"
++                                 : s_cfg.filter == FILTER_BILINEAR ? "Bilinear" : "Nearest"); break;
++    case OV_SCALE:      snprintf(value, n, "%s", s_cfg.scale == SCALE_FIT ? "Fit (4:3)"
++                                 : s_cfg.scale == SCALE_INTEGER ? "Integer" : "Stretch"); break;
++    case OV_GPU:
++        snprintf(value, n, "%s%s", s_gpu_pending ? "GPU" : "Software",
++                 s_gpu_pending != s_cfg.gpu ? " (restart)" : "");
++        break;
++    case OV_RENDER:
++        if (!s_cfg.gpu)
++            snprintf(value, n, "%dx (GPU renderer only)", s_cfg.render_scale);
++        else
++            snprintf(value, n, "%dx (%ux%u)", s_cfg.render_scale,
++                     s_fb_width * (uint32_t)s_cfg.render_scale,
++                     s_fb_height * (uint32_t)s_cfg.render_scale);
++        break;
++    case OV_WIDE:
++        snprintf(value, n, "%s%s", s_wide_pending ? "On" : "Off",
++                 s_wide_pending != s_cfg.widescreen ? " (restart)" : "");
++        break;
++    case OV_ANISO:
++        if (s_cfg.anisotropy)
++            snprintf(value, n, "%dx%s", s_cfg.anisotropy, s_cfg.gpu ? "" : " (GPU renderer only)");
++        else
++            snprintf(value, n, "Off (game's own)");
++        break;
++    case OV_SHARPEN:
++        if (s_cfg.sharpen) snprintf(value, n, "%d%%", s_cfg.sharpen);
++        else               snprintf(value, n, "Off");
++        break;
++    case OV_FXAA:      snprintf(value, n, "%s", s_cfg.fxaa ? "On" : "Off"); break;
++    case OV_FRAMEGEN:
++        snprintf(value, n, "%s%s", s_cfg.frame_gen == FG_MOTION ? "Motion"
++                 : s_cfg.frame_gen == FG_BLEND ? "Blend" : "Off",
++                 s_cfg.frame_gen && !s_cfg.gpu ? " (GPU renderer only)" : "");
++        break;
++    case OV_FPS:      snprintf(value, n, "%s", s_cfg.fps_counter ? "On" : "Off"); break;
++    case OV_RUMBLE:     snprintf(value, n, "%s", xbox_InputGetRumble() ? "On" : "Off"); break;
++    case OV_SQUARE:     snprintf(value, n, "%s", xbox_InputGetSquareStick() ? "On" : "Off"); break;
++    case OV_SKIPINTRO:  snprintf(value, n, "%s", xbox_PathGetSkipIntros() ? "On" : "Off"); break;
++    case OV_DEADZONE: {
++        int dz = xbox_InputGetDeadZone();
++        if (dz) snprintf(value, n, "%d%%", (dz * 100 + 16383) / 32767);
++        else    snprintf(value, n, "Off (game's own)");
++        break;
+     }
++    }
++}
+ 
+-    gpu_present_shutdown();
+-    ReleaseDC(hwnd, hdc);
+-    DestroyWindow(hwnd);
+-    free(s_rgb);
+-    s_rgb = NULL;
+-    free(s_pvideo_source);
+-    s_pvideo_source = NULL;
+-    return 0;
++/* Write the current settings to the ini: the one read at start, or a new
++ * <app>.ini in the working directory. quiet: no status line (the launcher
++ * saves on its own when you leave its settings). */
++static void ov_save_to_ini(int quiet)
++{
++    char v[16];
++    int ok;
++
++    if (!s_ini[0]) {
++        char cwd[MAX_PATH];
++        if (!GetCurrentDirectoryA(sizeof cwd, cwd))
++            cwd[0] = '.', cwd[1] = 0;
++        snprintf(s_ini, sizeof s_ini, "%s\\%s.ini", cwd, s_cfg.app);
++    }
++    ok = WritePrivateProfileStringA("display", "vsync", s_cfg.vsync ? "1" : "0", s_ini);
++    ok &= WritePrivateProfileStringA("display", "filter", filter_name(s_cfg.filter), s_ini);
++    ok &= WritePrivateProfileStringA("display", "scale", scale_name(s_cfg.scale), s_ini);
++    ok &= WritePrivateProfileStringA("display", "fullscreen", s_is_fullscreen ? "1" : "0", s_ini);
++    ok &= WritePrivateProfileStringA("display", "fps_counter", s_cfg.fps_counter ? "1" : "0", s_ini);
++    snprintf(v, sizeof v, "%d", s_cfg.window_scale);
++    ok &= WritePrivateProfileStringA("display", "window_scale", v, s_ini);
++    ok &= WritePrivateProfileStringA("display", "renderer",
++                                     (s_gpu_pending < 0 ? s_cfg.gpu : s_gpu_pending)
++                                         ? "gpu" : "software", s_ini);
++    snprintf(v, sizeof v, "%d", s_cfg.render_scale);
++    ok &= WritePrivateProfileStringA("display", "render_scale", v, s_ini);
++    ok &= WritePrivateProfileStringA("display", "widescreen",
++                                     (s_wide_pending < 0 ? s_cfg.widescreen : s_wide_pending) ? "1" : "0",
++                                     s_ini);
++    snprintf(v, sizeof v, "%d", s_cfg.anisotropy);
++    ok &= WritePrivateProfileStringA("display", "anisotropy", v, s_ini);
++    snprintf(v, sizeof v, "%d", s_cfg.sharpen);
++    ok &= WritePrivateProfileStringA("display", "sharpen", v, s_ini);
++    ok &= WritePrivateProfileStringA("display", "fxaa", s_cfg.fxaa ? "1" : "0", s_ini);
++    ok &= WritePrivateProfileStringA("display", "frame_gen", frame_gen_name(s_cfg.frame_gen), s_ini);
++    ok &= WritePrivateProfileStringA("input", "rumble", xbox_InputGetRumble() ? "1" : "0", s_ini);
++    snprintf(v, sizeof v, "%d", xbox_InputGetDeadZone());
++    ok &= WritePrivateProfileStringA("input", "deadzone", v, s_ini);
++    ok &= WritePrivateProfileStringA("input", "square_stick", xbox_InputGetSquareStick() ? "1" : "0", s_ini);
++    if (xbox_PathHasIntroMovies())
++        ok &= WritePrivateProfileStringA("game", "skip_intros", xbox_PathGetSkipIntros() ? "1" : "0", s_ini);
++    if (ok) {
++        char msg[160];
++        const char *base = strrchr(s_ini, '\\');
++        snprintf(msg, sizeof msg, "Saved to %s", base ? base + 1 : s_ini);
++        if (!quiet)
++            ov_status(msg);
++        fprintf(stderr, "  [FBWIN] settings saved to %s\n", s_ini);
++    } else {
++        ov_status("Could not save settings");
++        fprintf(stderr, "  [FBWIN] could not write %s\n", s_ini);
++    }
+ }
+ 
+-void xbox_FramebufferWindowStart(void)
++static void ov_save(void)
+ {
+-    HANDLE th;
++    ov_save_to_ini(0);
++}
+ 
+-    if (!getenv("RECOMP_FB_WINDOW"))
++/* Leave: the window thread tears down and ends the process, as when the
++ * window is closed. */
++static void request_exit(void)
++{
++    fprintf(stderr, "  [FBWIN] exit to Windows\n");
++    InterlockedExchange(&s_fb_closed, 1);
++    InterlockedExchange(&s_fb_running, 0);
++}
++
++/* "Restart now": save, start this program again (it opens on the launcher,
++ * where there is one), and leave. The new copy writes to the same log. */
++static void restart_program(void)
++{
++    char exe[MAX_PATH], cmd[MAX_PATH + 4];
++    STARTUPINFOA si;
++    PROCESS_INFORMATION pi;
++
 +    ov_save_to_ini(1);
 +    if (!GetModuleFileNameA(NULL, exe, sizeof exe)) {
 +        ov_status("Could not restart");
-+        return;
+         return;
+-    if (InterlockedCompareExchange(&s_fb_running, 1, 0) != 0)
 +    }
 +    snprintf(cmd, sizeof cmd, "\"%s\"", exe);
 +    memset(&si, 0, sizeof si);
@@ -18953,33 +18979,28 @@ index cee70c0..96bd244 100644
 +    if (!CreateProcessA(exe, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
 +        fprintf(stderr, "  [FBWIN] restart failed (error %lu)\n", GetLastError());
 +        ov_status("Could not restart");
-+        return;
-     }
+         return;
+-    th = CreateThread(NULL, 0, fb_thread, NULL, 0, NULL);
+-    if (th)
+-        CloseHandle(th);
+-    else
+-        InterlockedExchange(&s_fb_running, 0);
++    }
 +    CloseHandle(pi.hThread);
 +    CloseHandle(pi.hProcess);
 +    fprintf(stderr, "  [FBWIN] restarting to apply settings\n");
 +    request_exit();
 +}
- 
--    gpu_present_shutdown();
--    ReleaseDC(hwnd, hdc);
--    DestroyWindow(hwnd);
--    free(s_rgb);
--    s_rgb = NULL;
--    free(s_pvideo_source);
--    s_pvideo_source = NULL;
--    return 0;
++
 +static void launcher_page(int page, int sel)
 +{
 +    InterlockedExchange(&s_launcher, page);
 +    s_ov.sel = sel;
 +    s_ov.dirty = 1;
- }
- 
--void xbox_FramebufferWindowStart(void)
++}
++
 +static void launcher_play(void)
- {
--    HANDLE th;
++{
 +    ov_save_to_ini(1);
 +    fprintf(stderr, "  [FBWIN] launcher: play\n");
 +    InterlockedExchange(&s_launcher, LAUNCHER_OFF);
@@ -18987,10 +19008,7 @@ index cee70c0..96bd244 100644
 +    if (s_launcher_play)
 +        SetEvent(s_launcher_play);
 +}
- 
--    if (!getenv("RECOMP_FB_WINDOW"))
--        return;
--    if (InterlockedCompareExchange(&s_fb_running, 1, 0) != 0)
++
 +static void ov_change(HWND hwnd, int dir)
 +{
 +    int i;
@@ -19043,12 +19061,7 @@ index cee70c0..96bd244 100644
 +        xbox_InputSetDeadZone(s_dz_steps[i]);
 +        break;
 +    default:
-         return;
--    th = CreateThread(NULL, 0, fb_thread, NULL, 0, NULL);
--    if (th)
--        CloseHandle(th);
--    else
--        InterlockedExchange(&s_fb_running, 0);
++        return;
 +    }
 +    s_ov.dirty = 1;
 +}
