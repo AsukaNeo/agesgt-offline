@@ -44,8 +44,8 @@ this repository. Xbox Live is gone, so the online parts are not supported:
 ## Playing a release
 
 Unzip it, start `agesgt_offline.exe` and choose your disc image (.iso) or
-`default.xbe` when it asks; it checks the release and copies the game into
-the `game` folder. F10 opens the settings, F11 switches to full screen, F12
+`default.xbe` when it asks; it checks the release, then unpacks a disc image
+into the `game` folder or uses a folder of game files where it is. F10 opens the settings, F11 switches to full screen, F12
 takes a screenshot. Saves go in the `saves` folder beside the exe.
 
 Release zips are built on a machine with the game, from clean checkouts:

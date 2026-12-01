@@ -16,9 +16,10 @@ WHAT YOU NEED
 
 FIRST START
   1. Unzip this folder anywhere you like (not Program Files).
-  2. Double-click agesgt_offline.exe and choose your copy when it asks.
-     It checks that this is the supported release and copies the game into
-     the "game" folder here.
+  2. Double-click agesgt_offline.exe and choose your copy when it asks (or
+     drop the disc image or game folder onto the exe). It checks that this is
+     the supported release. A disc image is unpacked into the "game" folder
+     here; a folder of game files is used where it is.
   3. Choose Play on the title card.
 
 KNOWN PROBLEMS
