@@ -25,6 +25,9 @@ screenshots/
 # project art is allowed
 !assets/
 !assets/*.png
+# README images of this project's own menus (no game frames)
+!docs/images/
+!docs/images/*.png
 # your settings, written by the settings overlay (F10)
 agesgtoffline.ini
 # frame dumps from runs (game-derived)
