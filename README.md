@@ -102,7 +102,8 @@ put.
 
 ## Controls
 
-Any Xbox-style controller works and plays as player 1. In a race, **Black**
+Any Xbox-style controller works and plays as player 1, and so do the
+DualShock 4 and DualSense. In a race, **Black**
 changes the camera. On the keyboard: **Enter** = Start, **Backspace** = Back,
 **Z X C V** = A B X Y, **Q E** = White and Black, **1 3** = the triggers,
 **WASD** = left stick, **IJKL** = right stick, **arrow keys** = d-pad.
@@ -128,6 +129,11 @@ the title card:
 - **Rumble**, an extra **stick dead zone** for worn sticks, and **square
   stick**, which stretches a modern pad's diagonals to the corners the way the
   original Xbox pad reached them
+- **PlayStation pads**: DualShock 4 and DualSense work directly, by USB or
+  Bluetooth, with rumble. Auto (the default) ignores them while an Xbox pad,
+  Steam Input or DS4Windows is connected, so one pad never counts twice. The
+  PS button opens the settings menu.
+- **Master volume**, for everything the game plays
 - **Take screenshot**, **Save settings**, **Exit to Windows**
 
 Settings that only take effect when the game starts offer a restart.
