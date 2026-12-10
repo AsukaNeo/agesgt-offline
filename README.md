@@ -175,7 +175,7 @@ with **Desktop development with C++**, [CMake](https://cmake.org/download/),
 1. Clone this repository, and next to it the toolkit at its supported version,
    with this project's patch:
    ```bash
-   git clone --branch v0.18.0 https://github.com/sp00nznet/xboxrecomp.git
+   git clone --branch v0.19.0 https://github.com/sp00nznet/xboxrecomp.git
    cd xboxrecomp && git apply ../agesgt-offline/patches/xboxrecomp-local.patch
    ```
 2. Put your game in `agesgt-offline/game` (`default.xbe` and the rest of the
