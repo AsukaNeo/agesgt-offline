@@ -6051,10 +6051,10 @@ index 0000000..0abe30c
 +#endif
 diff --git a/src/kernel/nv2a_gpu_d3d11.cpp b/src/kernel/nv2a_gpu_d3d11.cpp
 new file mode 100644
-index 0000000..ec0101b
+index 0000000..650f01b
 --- /dev/null
 +++ b/src/kernel/nv2a_gpu_d3d11.cpp
-@@ -0,0 +1,4327 @@
+@@ -0,0 +1,4334 @@
 +#include "nv2a_gpu.h"
 +#include <d3d11.h>
 +#include <d3d11_1.h>
@@ -6075,6 +6075,13 @@ index 0000000..ec0101b
 +#include <unordered_map>
 +#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
 +#include <emmintrin.h>
++
++/* The largest render scale: an NV2A surface is at most 2048 pixels on a side
++ * and a D3D11 texture at most 16384 (D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION),
++ * so 8x is the GPU's own limit for every surface a title can make. Each
++ * step multiplies GPU memory and fill, so a high scale can run out of
++ * either first. */
++#define RECOMP_RENDER_SCALE_MAX 8
 +#endif
 +
 +using Microsoft::WRL::ComPtr;
@@ -7057,7 +7064,7 @@ index 0000000..ec0101b
 + * shader (which maps guest pixels to clip space through the viewport
 + * constant) needs nothing. Guest RAM keeps the guest's size: what is written
 + * back is downscaled, what is uploaded from it is upscaled. From
-+ * RECOMP_RENDER_SCALE or [display] render_scale (fb_present.c), 1-4; the F10
++ * RECOMP_RENDER_SCALE or [display] render_scale (fb_present.c), 1-8; the F10
 + * overlay can change it while playing, and nv2a_gpu_flip takes the change
 + * between frames (apply_render_scale_change). */
 +extern "C" int xbox_FramebufferWindowRenderScale(void);
@@ -7065,7 +7072,7 @@ index 0000000..ec0101b
 +static uint32_t wanted_render_scale()
 +{
 +    int value = xbox_FramebufferWindowRenderScale();
-+    return value < 1 ? 1u : value > 4 ? 4u : (uint32_t)value;
++    return value < 1 ? 1u : value > RECOMP_RENDER_SCALE_MAX ? (uint32_t)RECOMP_RENDER_SCALE_MAX : (uint32_t)value;
 +}
 +static uint32_t render_scale()
 +{
@@ -19218,7 +19225,7 @@ index 3fafbe7..6107000 100644
  target_include_directories(xbox_video PUBLIC
      ${CMAKE_CURRENT_SOURCE_DIR}
 diff --git a/src/video/fb_present.c b/src/video/fb_present.c
-index cee70c0..28a40d7 100644
+index cee70c0..e2913d3 100644
 --- a/src/video/fb_present.c
 +++ b/src/video/fb_present.c
 @@ -7,28 +7,84 @@
@@ -19255,7 +19262,7 @@ index cee70c0..28a40d7 100644
 + *   RECOMP_FULLSCREEN    fullscreen    0 (default) or 1: start borderless
 + *   RECOMP_WINDOW_SCALE  window_scale  initial window size, x the frame (2)
 + *   RECOMP_PRESENT       present       d3d11 (default) or gdi
-+ *   RECOMP_RENDER_SCALE  render_scale  1 (default) to 4: the GPU back end
++ *   RECOMP_RENDER_SCALE  render_scale  1 (default) to 8: the GPU back end
 + *                                      (RECOMP_PB_BACKEND=d3d11) draws at
 + *                                      that multiple of the guest's size,
 + *                                      and the window shows its image.
@@ -19317,7 +19324,7 @@ index cee70c0..28a40d7 100644
  /* Which keys are down, for the pad stand-in in src/input: this window
   * records them in the shared key table (src/input/keyboard.c).
   *
-@@ -37,16 +93,20 @@
+@@ -37,16 +93,27 @@
   * drawing through GDI never sees it change. The window that has the focus
   * is the thing that receives the keys, so that is what has to remember
   * them. */
@@ -19328,6 +19335,13 @@ index cee70c0..28a40d7 100644
 -#include "pvideo_scanout.h"
 -#include "../nv2a/nv2a_mmio_hook.h"
 +#include "keyboard.h"
++
++/* The largest render scale: an NV2A surface is at most 2048 pixels on a side
++ * and a D3D11 texture at most 16384 (D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION),
++ * so 8x is the GPU's own limit for every surface a title can make. Each
++ * step multiplies GPU memory and fill, so a high scale can run out of
++ * either first. */
++#define RECOMP_RENDER_SCALE_MAX 8
 +extern int  xbox_PathHasIntroMovies(void);
 +extern void xbox_PathSetSkipIntros(int on);
 +extern int  xbox_PathGetSkipIntros(void);   /* src/input */
@@ -19344,7 +19358,7 @@ index cee70c0..28a40d7 100644
  static uint32_t      s_fb_va, s_fb_pitch, s_fb_width = 640, s_fb_height = 480;
  static uint32_t     *s_rgb;           /* converted 32-bit copy for GDI */
  
-@@ -65,68 +125,59 @@ static uint32_t     *s_present[2];
+@@ -65,68 +132,59 @@ static uint32_t     *s_present[2];
  static LONG          s_present_idx = -1;   /* -1 until the first flip */
  static SRWLOCK       s_present_lock = SRWLOCK_INIT;
  
@@ -19466,7 +19480,7 @@ index cee70c0..28a40d7 100644
  }
  
  void xbox_FramebufferWindowSet(uint32_t fb_va, uint32_t pitch)
-@@ -201,16 +252,20 @@ void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
+@@ -201,16 +259,20 @@ void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
              memset(dst, 0, (size_t)s_fb_width * 4);
          }
      }
@@ -19489,7 +19503,7 @@ index cee70c0..28a40d7 100644
          memcpy(dst, s_present[s_present_idx],
                 (size_t)s_fb_width * s_fb_height * 4);
          copied = 1;
-@@ -241,76 +296,375 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
+@@ -241,76 +303,380 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
      InterlockedExchange(&s_frame_draws, (LONG)draws);
  }
  
@@ -19571,7 +19585,7 @@ index cee70c0..28a40d7 100644
 +}
 +
 +/* The GPU back end's render scale (RECOMP_RENDER_SCALE or [display]
-+ * render_scale, 1-4). Fixed for the run: the back end sizes its targets on
++ * render_scale, 1-8). Fixed for the run: the back end sizes its targets on
 + * first use. 1 without a window, since only the window can show the larger
 + * image. */
 +int xbox_FramebufferWindowRenderScale(void)
@@ -19637,14 +19651,7 @@ index cee70c0..28a40d7 100644
 +}
 +
 +static int cfg_int(const char *env, const char *key, int def)
- {
--    static int full;
--    static RECT saved;
--    static LONG_PTR saved_style;
--    if (!full) {
--        MONITORINFO mi;
--        mi.cbSize = sizeof mi;
--        if (!GetMonitorInfoA(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
++{
 +    return cfg_int_in("display", env, key, def);
 +}
 +
@@ -19718,8 +19725,13 @@ index cee70c0..28a40d7 100644
 +            s_cfg.playstation == XBOX_PS_ON ? "on" : s_cfg.playstation == XBOX_PS_OFF ? "off" : "auto");
 +    s_cfg.skip_intros = cfg_int_in("game", "RECOMP_SKIP_INTROS", "skip_intros", 0) != 0;
 +    s_cfg.render_scale = cfg_int("RECOMP_RENDER_SCALE", "render_scale", 1);
-+    if (s_cfg.render_scale < 1 || s_cfg.render_scale > 4)
++    if (s_cfg.render_scale < 1)
 +        s_cfg.render_scale = 1;
++    if (s_cfg.render_scale > RECOMP_RENDER_SCALE_MAX) {
++        fprintf(stderr, "[FBWIN] render scale %dx is past the GPU's limit: %dx\n",
++                s_cfg.render_scale, RECOMP_RENDER_SCALE_MAX);
++        s_cfg.render_scale = RECOMP_RENDER_SCALE_MAX;
++    }
 +    s_cfg.widescreen = cfg_int("RECOMP_WIDESCREEN", "widescreen", 0) != 0;
 +    /* RECOMP_NO_WIDESCREEN=1: a title that can't take the widescreen video
 +     * flag (Sega GT Online boots to the dashboard with an error when it is
@@ -19805,7 +19817,14 @@ index cee70c0..28a40d7 100644
 + * was. Not exclusive fullscreen: Alt+Tab and a second monitor keep working,
 + * and a flip-model swapchain covering the monitor is just as fast. */
 +static void toggle_fullscreen(HWND h)
-+{
+ {
+-    static int full;
+-    static RECT saved;
+-    static LONG_PTR saved_style;
+-    if (!full) {
+-        MONITORINFO mi;
+-        mi.cbSize = sizeof mi;
+-        if (!GetMonitorInfoA(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
 +    static WINDOWPLACEMENT wp = { sizeof(WINDOWPLACEMENT) };
 +
 +    if (!s_is_fullscreen) {
@@ -19896,7 +19915,7 @@ index cee70c0..28a40d7 100644
 +            if (!(l & (1 << 30)))
 +                InterlockedExchange(&s_ov_key, VK_F10);
 +            return 0;
-         }
++        }
 +        if ((w == VK_RETURN && m == WM_SYSKEYDOWN && (l & (1 << 29)))
 +            || w == VK_F11) {
 +            if (!(l & (1 << 30)))
@@ -19907,7 +19926,7 @@ index cee70c0..28a40d7 100644
 +            if (!(l & (1 << 30)))
 +                InterlockedExchange(&s_want_screenshot, 1);
 +            return 0;
-+        }
+         }
 +        if ((s_ov_open || s_launcher) && m == WM_KEYDOWN) {
 +            /* The overlay (or the launcher) has the keyboard; arrows repeat. */
 +            InterlockedExchange(&s_ov_key, (LONG)w);
@@ -19917,7 +19936,7 @@ index cee70c0..28a40d7 100644
          /* RECOMP_KEY_TRACE: each key as it arrives, edge-triggered.
           *
           * The obvious diagnostic -- sampling which keys are held, once a
-@@ -332,43 +686,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
+@@ -332,43 +698,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
      case WM_KEYUP:
      case WM_SYSKEYUP:
          xbox_InputKeySet((int)w, 0);
@@ -19972,7 +19991,7 @@ index cee70c0..28a40d7 100644
      }
      return DefWindowProcA(h, m, w, l);
  }
-@@ -454,206 +788,2564 @@ int xbox_FramebufferDumpBmp(const char *path)
+@@ -454,206 +800,2565 @@ int xbox_FramebufferDumpBmp(const char *path)
      return 0;
  }
  
@@ -20032,13 +20051,6 @@ index cee70c0..28a40d7 100644
 +}
 +
 +static void ov_status(const char *msg)
-+{
-+    snprintf(s_ov.status, sizeof s_ov.status, "%s", msg);
-+    s_ov.status_until = GetTickCount() + 3000;
-+    s_ov.dirty = 1;
-+}
-+
-+static void ov_set_open(int on)
  {
 -    static LONG lw, lh;
 -    RECT c;
@@ -20046,6 +20058,13 @@ index cee70c0..28a40d7 100644
 -    GetClientRect(hwnd, &c);
 -    cw = c.right - c.left; ch = c.bottom - c.top;
 -    if (cw <= 0 || ch <= 0)
++    snprintf(s_ov.status, sizeof s_ov.status, "%s", msg);
++    s_ov.status_until = GetTickCount() + 3000;
++    s_ov.dirty = 1;
++}
++
++static void ov_set_open(int on)
++{
 +    if (s_launcher || on == (s_ov_open != 0))
          return;
 -    if (cw != lw || ch != lh) {
@@ -20145,14 +20164,14 @@ index cee70c0..28a40d7 100644
 -                               work.top + ((work.bottom - work.top) - (r.bottom - r.top)) / 2,
 -                               r.right - r.left, r.bottom - r.top,
 -                               NULL, NULL, GetModuleHandleA(NULL), NULL);
+-    }
+-    if (!hwnd) {
+-        InterlockedExchange(&s_fb_running, 0);
+-        return 0;
 +        for (i = OV_FULLSCREEN; i <= OV_VOLUME; i++)
 +            if (!(no_wide && i == OV_WIDE))
 +                rows[n++] = i;
      }
--    if (!hwnd) {
--        InterlockedExchange(&s_fb_running, 0);
--        return 0;
--    }
 -    hdc = GetDC(hwnd);
 -    {
 -        const char *fs = getenv("RECOMP_FULLSCREEN");
@@ -20333,7 +20352,7 @@ index cee70c0..28a40d7 100644
 +        int m = xbox_InputGetPlayStation();
 +        snprintf(value, n, "%s", m == XBOX_PS_ON ? "On" : m == XBOX_PS_OFF ? "Off" : "Auto");
 +        break;
-     }
++    }
 +    case OV_VOLUME:
 +        if (s_cfg.volume) snprintf(value, n, "%d%%", s_cfg.volume);
 +        else              snprintf(value, n, "Muted");
@@ -20345,7 +20364,7 @@ index cee70c0..28a40d7 100644
 +        else    snprintf(value, n, "Off (game's own)");
 +        break;
 +    }
-+    }
+     }
 +}
  
 -    gpu_present_shutdown();
@@ -20512,7 +20531,8 @@ index cee70c0..28a40d7 100644
 +        break;
 +    case OV_RENDER:
 +        /* Live: the GPU back end takes it at its next flip. */
-+        *(volatile int *)&s_cfg.render_scale = (s_cfg.render_scale - 1 + 4 + dir) % 4 + 1;
++        *(volatile int *)&s_cfg.render_scale = (s_cfg.render_scale - 1 + RECOMP_RENDER_SCALE_MAX + dir)
++            % RECOMP_RENDER_SCALE_MAX + 1;
 +        break;
 +    case OV_WIDE:
 +        s_wide_pending = !(s_wide_pending < 0 ? s_cfg.widescreen : s_wide_pending);
