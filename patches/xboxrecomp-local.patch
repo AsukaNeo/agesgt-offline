@@ -19213,19 +19213,232 @@ index 18291d7..f447290 100644
   * and whether it has been configured. */
  uint8_t usb_gamepad_address(int pad);
 diff --git a/src/video/CMakeLists.txt b/src/video/CMakeLists.txt
-index 3fafbe7..6107000 100644
+index 3fafbe7..8043157 100644
 --- a/src/video/CMakeLists.txt
 +++ b/src/video/CMakeLists.txt
-@@ -3,6 +3,7 @@ add_library(xbox_video STATIC
+@@ -3,6 +3,8 @@ add_library(xbox_video STATIC
      video_player.c
      video_pump.c
      fb_present.c
++    fb_about.c
 +    pvideo_overlay.c
  )
  target_include_directories(xbox_video PUBLIC
      ${CMAKE_CURRENT_SOURCE_DIR}
+diff --git a/src/video/fb_about.c b/src/video/fb_about.c
+new file mode 100644
+index 0000000..606d86b
+--- /dev/null
++++ b/src/video/fb_about.c
+@@ -0,0 +1,167 @@
++/* fb_about.c - the settings menu's About tab (fb_present.c).
++ *
++ * The tab lists the other ports by the same author and where to report a
++ * bug or support the work. It is only seen when the player opens it: no
++ * reminders, nothing on a timer, nothing during play. A link opens in the
++ * browser only when the player picks it; its address shows under the list,
++ * so it can also be typed in later.
++ *
++ * The game is told apart by RECOMP_APP_NAME (each project's CMakeLists),
++ * and leaves itself out of its own list. "All ports" goes to the author's
++ * GitHub profile, which lists every port, so a game already released still
++ * points to the ones that come after it. */
++#include "fb_about.h"
++
++#include <stdio.h>
++#include <string.h>
++#ifdef _WIN32
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#include <shellapi.h>
++#endif
++
++#ifndef RECOMP_APP_NAME
++#define RECOMP_APP_NAME "xboxrecomp"
++#endif
++
++#define GH "github.com/AsukaNeo/"
++
++static const struct port {
++    const char *app;      /* RECOMP_APP_NAME */
++    const char *name;     /* as the menu shows it */
++    const char *game;     /* the Xbox game it plays */
++    const char *repo;     /* github.com/AsukaNeo/<repo> */
++} s_ports[] = {
++    { "Exonerated",     "Exonerated",      "Deathrow",                         "Exonerated" },
++    { "AggroRoyale",    "Aggro Royale",    "Aggressive Inline",                "aggro-royale" },
++    { "FamousBiker2",   "Famous Biker 2",  "Dave Mirra Freestyle BMX 2",       "famous-biker-2" },
++    { "BMXAfterDark",   "BMX After Dark",  "BMX XXX",                          "bmx-after-dark" },
++    { "AgesGTOffline",  "AgesGT Offline",  "Sega GT Online",                   "agesgt-offline" },
++    { "TitaniumLegion", "Titanium Legion", "Steel Battalion (pre-alpha)",      "titanium-legion" },
++};
++#define NPORTS ((int)(sizeof s_ports / sizeof s_ports[0]))
++
++enum { K_VERSION, K_PORT, K_ALL = K_PORT + 100, K_KOFI, K_PAGE, K_BUG, K_NONE };
++
++static const struct port *self(void)
++{
++    int i;
++    for (i = 0; i < NPORTS; i++)
++        if (!strcmp(s_ports[i].app, RECOMP_APP_NAME))
++            return &s_ports[i];
++    return NULL;
++}
++
++/* Row k as one of K_, with *port set for a port row. Rows: the version, the
++ * other ports, All ports, Ko-fi, then this game's page and bug reports. */
++static int row_kind(int k, const struct port **port)
++{
++    const struct port *me = self();
++    int i, n = 0;
++    if (k == n++)
++        return K_VERSION;
++    for (i = 0; i < NPORTS; i++) {
++        if (&s_ports[i] == me)
++            continue;
++        if (k == n++) {
++            *port = &s_ports[i];
++            return K_PORT;
++        }
++    }
++    if (k == n++) return K_ALL;
++    if (k == n++) return K_KOFI;
++    if (me && k == n++) return K_PAGE;
++    if (me && k == n++) return K_BUG;
++    return K_NONE;
++}
++
++int fb_about_count(void)
++{
++    int k = 0;
++    const struct port *p;
++    while (k < FB_ABOUT_MAX_ROWS && row_kind(k, &p) != K_NONE)
++        k++;
++    return k;
++}
++
++const char *fb_about_url(int k, char *buf, size_t n)
++{
++    const struct port *p = NULL, *me = self();
++    switch (row_kind(k, &p)) {
++    case K_PORT: snprintf(buf, n, GH "%s", p->repo); return buf;
++    case K_ALL:  snprintf(buf, n, "github.com/AsukaNeo"); return buf;
++    case K_KOFI: snprintf(buf, n, "ko-fi.com/asukaneo"); return buf;
++    case K_PAGE: snprintf(buf, n, GH "%s", me->repo); return buf;
++    case K_BUG:  snprintf(buf, n, GH "%s/issues", me->repo); return buf;
++    default:     return NULL;
++    }
++}
++
++const char *fb_about_item(int k, const char *version, char *value, size_t n)
++{
++    const struct port *p = NULL;
++    value[0] = 0;
++    switch (row_kind(k, &p)) {
++    case K_VERSION:
++        snprintf(value, n, "%s", version && version[0] ? version : "dev");
++        return "Version";
++    case K_PORT:
++        snprintf(value, n, "%s", p->game);
++        return p->name;
++    case K_ALL:  return "All ports";
++    case K_KOFI: snprintf(value, n, "Optional"); return "Support on Ko-fi";
++    case K_PAGE: return "Project page";
++    case K_BUG:  return "Report a bug";
++    default:     return "";
++    }
++}
++
++const char *fb_about_help(int k)
++{
++    static char buf[160];
++    char url[96];
++    const struct port *p = NULL;
++    int kind = row_kind(k, &p);
++    if (kind == K_VERSION)
++        return "Free and open source under the MIT licence. Needs your own copy of the game.";
++    if (!fb_about_url(k, url, sizeof url))
++        return NULL;
++    if (kind == K_PORT)
++        snprintf(buf, sizeof buf, "%s, by the same author: %s. Select opens it in your browser.",
++                 p->name, url);
++    else if (kind == K_ALL)
++        snprintf(buf, sizeof buf, "Every port by AsukaNeo, new ones included: %s. Select opens it in your browser.", url);
++    else if (kind == K_KOFI)
++        snprintf(buf, sizeof buf, "If you'd like to support the ports: %s. Select opens it in your browser.", url);
++    else
++        snprintf(buf, sizeof buf, "%s. Select opens it in your browser.", url);
++    return buf;
++}
++
++const char *fb_about_long_label(int k, const char *version, char *value, size_t n)
++{
++    static char buf[96];
++    const struct port *p = NULL;
++    const char *label = fb_about_item(k, version, value, n);
++    if (row_kind(k, &p) == K_PORT) {
++        snprintf(buf, sizeof buf, "%s (%s)", p->name, p->game);
++        label = buf;
++    }
++    if (row_kind(k, &p) != K_VERSION && !fb_about_url(k, value, n))
++        value[0] = 0;
++    return label;
++}
++
++int fb_about_open(int k)
++{
++    char url[96], full[112];
++    if (!fb_about_url(k, url, sizeof url))
++        return 0;
++    snprintf(full, sizeof full, "https://%s", url);
++    fprintf(stderr, "[ABOUT] opening %s\n", full);
++#ifdef _WIN32
++    return (INT_PTR)ShellExecuteA(NULL, "open", full, NULL, NULL, SW_SHOWNORMAL) > 32;
++#else
++    return 0;
++#endif
++}
+diff --git a/src/video/fb_about.h b/src/video/fb_about.h
+new file mode 100644
+index 0000000..c71d98c
+--- /dev/null
++++ b/src/video/fb_about.h
+@@ -0,0 +1,33 @@
++/* fb_about.h - the settings menu's About tab: this game's version and
++ * project page, the other ports by the same author, and the support link.
++ * Nothing here runs unless the player opens the tab and picks a row. */
++#ifndef FB_ABOUT_H
++#define FB_ABOUT_H
++
++#include <stddef.h>
++
++#define FB_ABOUT_MAX_ROWS 10
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* The rows the tab shows, 0..count-1. */
++int fb_about_count(void);
++/* Row k's label, and its value text (right-hand column) in value. */
++const char *fb_about_item(int k, const char *version, char *value, size_t n);
++/* The line under the list while row k is selected: where it goes. */
++const char *fb_about_help(int k);
++/* Row k's address without "https://" in buf, or NULL for no link. */
++const char *fb_about_url(int k, char *buf, size_t n);
++/* Row k's label with the game it plays, for menus with no help line:
++ * "Aggro Royale (Aggressive Inline)". */
++const char *fb_about_long_label(int k, const char *version, char *value, size_t n);
++/* Opens row k's page in the default browser. Returns 1 if it opened one,
++ * 0 for a row with no link (the version). */
++int fb_about_open(int k);
++
++#ifdef __cplusplus
++}
++#endif
++#endif
 diff --git a/src/video/fb_present.c b/src/video/fb_present.c
-index cee70c0..e2913d3 100644
+index cee70c0..02870af 100644
 --- a/src/video/fb_present.c
 +++ b/src/video/fb_present.c
 @@ -7,28 +7,84 @@
@@ -19324,7 +19537,7 @@ index cee70c0..e2913d3 100644
  /* Which keys are down, for the pad stand-in in src/input: this window
   * records them in the shared key table (src/input/keyboard.c).
   *
-@@ -37,16 +93,27 @@
+@@ -37,16 +93,28 @@
   * drawing through GDI never sees it change. The window that has the focus
   * is the thing that receives the keys, so that is what has to remember
   * them. */
@@ -19335,6 +19548,7 @@ index cee70c0..e2913d3 100644
 -#include "pvideo_scanout.h"
 -#include "../nv2a/nv2a_mmio_hook.h"
 +#include "keyboard.h"
++#include "fb_about.h"
 +
 +/* The largest render scale: an NV2A surface is at most 2048 pixels on a side
 + * and a D3D11 texture at most 16384 (D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION),
@@ -19358,7 +19572,7 @@ index cee70c0..e2913d3 100644
  static uint32_t      s_fb_va, s_fb_pitch, s_fb_width = 640, s_fb_height = 480;
  static uint32_t     *s_rgb;           /* converted 32-bit copy for GDI */
  
-@@ -65,68 +132,59 @@ static uint32_t     *s_present[2];
+@@ -65,68 +133,59 @@ static uint32_t     *s_present[2];
  static LONG          s_present_idx = -1;   /* -1 until the first flip */
  static SRWLOCK       s_present_lock = SRWLOCK_INIT;
  
@@ -19480,7 +19694,7 @@ index cee70c0..e2913d3 100644
  }
  
  void xbox_FramebufferWindowSet(uint32_t fb_va, uint32_t pitch)
-@@ -201,16 +259,20 @@ void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
+@@ -201,16 +260,20 @@ void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
              memset(dst, 0, (size_t)s_fb_width * 4);
          }
      }
@@ -19503,7 +19717,7 @@ index cee70c0..e2913d3 100644
          memcpy(dst, s_present[s_present_idx],
                 (size_t)s_fb_width * s_fb_height * 4);
          copied = 1;
-@@ -241,76 +303,380 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
+@@ -241,76 +304,382 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
      InterlockedExchange(&s_frame_draws, (LONG)draws);
  }
  
@@ -19810,6 +20024,8 @@ index cee70c0..e2913d3 100644
 +static int           s_launcher_used;   /* it ran: draw black until a frame */
 +static HANDLE        s_launcher_play;   /* set when Play is chosen */
 +static char          s_launcher_version[48];
++static char          s_about_version[32];   /* the About list\'s Version row */
++static int           s_about_open;          /* the menu shows the About list */
 +
 +static void ov_mouse(HWND hwnd, int x, int y, int button);
 +
@@ -19936,7 +20152,7 @@ index cee70c0..e2913d3 100644
          /* RECOMP_KEY_TRACE: each key as it arrives, edge-triggered.
           *
           * The obvious diagnostic -- sampling which keys are held, once a
-@@ -332,43 +698,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
+@@ -332,43 +701,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
      case WM_KEYUP:
      case WM_SYSKEYUP:
          xbox_InputKeySet((int)w, 0);
@@ -19991,7 +20207,7 @@ index cee70c0..e2913d3 100644
      }
      return DefWindowProcA(h, m, w, l);
  }
-@@ -454,206 +800,2565 @@ int xbox_FramebufferDumpBmp(const char *path)
+@@ -454,206 +803,2630 @@ int xbox_FramebufferDumpBmp(const char *path)
      return 0;
  }
  
@@ -20012,8 +20228,8 @@ index cee70c0..e2913d3 100644
 +enum { OV_FULLSCREEN, OV_VSYNC, OV_FILTER, OV_SCALE, OV_GPU, OV_RENDER, OV_WIDE,
 +       OV_ANISO, OV_SHARPEN, OV_FXAA, OV_FRAMEGEN, OV_FPS,
 +       OV_RUMBLE, OV_DEADZONE, OV_SQUARE, OV_PSPADS, OV_VOLUME, OV_SKIPINTRO, OV_SCREENSHOT, OV_SAVE, OV_RESTART, OV_EXIT, OV_CLOSE,
-+       OV_PLAY, OV_SETTINGS, OV_BACK, OV_ITEMS };
-+#define OV_MAX_ROWS 24
++       OV_PLAY, OV_SETTINGS, OV_BACK, OV_ABOUT, OV_ABOUTBACK, OV_ABOUT0, OV_ABOUTLAST = OV_ABOUT0 + FB_ABOUT_MAX_ROWS - 1, OV_ITEMS };
++#define OV_MAX_ROWS 28
 +
 +/* The renderer and widescreen picked in the overlay. The back end is chosen
 + * once and the title reads its video settings once, so during play a new
@@ -20073,6 +20289,7 @@ index cee70c0..e2913d3 100644
 -    }
 -    if ((long long)cw * s_fb_height <= (long long)ch * s_fb_width) {
 -        w = cw; h = (LONG)((long long)cw * s_fb_height / s_fb_width);
++    s_about_open = 0;
 +    InterlockedExchange(&s_ov_open, on);
 +    if (on) {
 +        xbox_InputKeysClear();
@@ -20133,6 +20350,13 @@ index cee70c0..e2913d3 100644
 +        rows[n++] = OV_SETTINGS;
 +        rows[n++] = OV_EXIT;
 +        return n;
++    }
++    if (s_about_open) {
++        int c = fb_about_count();
++        for (i = 0; i < c; i++)
++            rows[n++] = OV_ABOUT0 + i;
++        rows[n++] = OV_ABOUTBACK;
++        return n;
      }
      {
 -        /* RECOMP_WINDOW_SCALE (1-8, default 2, as in the SDL window): the
@@ -20180,6 +20404,7 @@ index cee70c0..e2913d3 100644
 +    if (xbox_PathHasIntroMovies())
 +        rows[n++] = OV_SKIPINTRO;
 +    if (s_launcher) {
++        rows[n++] = OV_ABOUT;
 +        rows[n++] = OV_BACK;
 +        return n;
      }
@@ -20187,6 +20412,7 @@ index cee70c0..e2913d3 100644
 +    rows[n++] = OV_SAVE;
 +    if (restart_pending())
 +        rows[n++] = OV_RESTART;
++    rows[n++] = OV_ABOUT;
 +    rows[n++] = OV_EXIT;
 +    rows[n++] = OV_CLOSE;
 +    return n;
@@ -20293,6 +20519,15 @@ index cee70c0..e2913d3 100644
 -            Sleep(16);                  /* D3D11's Present waited for vsync */
 +static void ov_item(int i, const char **label, char *value, size_t n)
 +{
++    if (i >= OV_ABOUT0 && i <= OV_ABOUTLAST) {
++        *label = fb_about_item(i - OV_ABOUT0, s_about_version, value, n);
++        return;
+     }
++    if (i == OV_ABOUT || i == OV_ABOUTBACK) {
++        *label = i == OV_ABOUT ? "About and more ports" : "Back";
++        value[0] = 0;
++        return;
++    }
 +    static const char *const labels[OV_ITEMS] = {
 +        "Fullscreen", "VSync", "Filter", "Scale", "Renderer", "Render resolution",
 +        "Widescreen (16:9)", "Anisotropic filtering", "Sharpening", "FXAA",
@@ -20364,7 +20599,7 @@ index cee70c0..e2913d3 100644
 +        else    snprintf(value, n, "Off (game's own)");
 +        break;
 +    }
-     }
++    }
 +}
  
 -    gpu_present_shutdown();
@@ -20590,8 +20825,30 @@ index cee70c0..e2913d3 100644
 +
 +/* Back out one level: the launcher's settings to its title card (saving
 + * them), or the overlay closed. */
++/* The About list: the version, the other ports and the support link
++ * (fb_about.c). A row opens its page in the browser; a full-screen game
++ * steps down to the taskbar first, since a browser can\'t show over it. */
++static void about_show(int on)
++{
++    s_about_open = on;
++    s_ov.sel = 0;
++    s_ov.dirty = 1;
++}
++
++static void about_open(HWND hwnd, int k)
++{
++    if (s_is_fullscreen)
++        ShowWindow(hwnd, SW_MINIMIZE);
++    if (fb_about_open(k))
++        ov_status("Opened in your browser");
++}
++
 +static void ov_back(void)
 +{
++    if (s_about_open) {
++        about_show(0);
++        return;
++    }
 +    if (s_launcher == LAUNCHER_SETTINGS) {
 +        ov_save_to_ini(1);
 +        launcher_page(LAUNCHER_CARD, 1);
@@ -20602,6 +20859,14 @@ index cee70c0..e2913d3 100644
 +
 +static void ov_activate(HWND hwnd)
 +{
++    if (ov_current() >= OV_ABOUT0 && ov_current() <= OV_ABOUTLAST) {
++        about_open(hwnd, ov_current() - OV_ABOUT0);
++        return;
++    }
++    if (ov_current() == OV_ABOUT || ov_current() == OV_ABOUTBACK) {
++        about_show(ov_current() == OV_ABOUT);
++        return;
++    }
 +    switch (ov_current()) {
 +    case OV_SCREENSHOT: take_screenshot(); ov_status(s_notice); break;
 +    case OV_SAVE:       ov_save(); break;
@@ -20967,6 +21232,10 @@ index cee70c0..e2913d3 100644
 +    }
 +
 +    SelectObject(s_ov.dc, fine);
++    /* Where the other ports and the support link are: one quiet line
++     * under the menu, on this screen only. */
++    SetRect(&r, (cw - menu_w * 2) / 2, top + row * n, (cw + menu_w * 2) / 2, top + row * n + fh);
++    ov_text("More ports and support: Settings > About", r, DT_CENTER, RGB(110, 114, 125));
 +    SetRect(&r, fh, ch - fh * 2, cw / 2, ch - fh / 2);
 +    ov_text(s_launcher_version, r, DT_LEFT, RGB(110, 114, 125));
 +    SetRect(&r, cw / 4, ch - fh * 2, cw - cw / 4, ch - fh / 2);
@@ -21103,7 +21372,8 @@ index cee70c0..e2913d3 100644
 +            ov_text(label, r, DT_LEFT, sel ? RGB(255, 255, 255)
 +                    : rows[i] == OV_RESTART ? RGB(255, 210, 120) : RGB(190, 194, 205));
 +            if (value[0]) {
-+                snprintf(shown, sizeof shown, sel ? "<  %s  >" : "%s", value);
++                snprintf(shown, sizeof shown, sel && !(rows[i] >= OV_ABOUT0 && rows[i] <= OV_ABOUTLAST)
++                         ? "<  %s  >" : "%s", value);
 +                ov_text(shown, r, DT_RIGHT, sel ? RGB(255, 210, 120) : RGB(150, 200, 255));
 +            }
 +        }
@@ -21111,6 +21381,16 @@ index cee70c0..e2913d3 100644
 +        SetRect(&r, ml + pad, p.bottom - row * 3 / 2, p.right - pad, p.bottom - pad / 3);
 +        if ((LONG)(s_ov.status_until - GetTickCount()) > 0)
 +            ov_text(s_ov.status, r, DT_LEFT | DT_END_ELLIPSIS, RGB(140, 255, 140));
++        else if (s_about_open) {
++            /* The selected row\'s address, so it can be typed in later too. */
++            char url[96], line[128];
++            int k = n ? rows[s_ov.sel] - OV_ABOUT0 : -1;
++            if (k >= 0 && k < FB_ABOUT_MAX_ROWS && fb_about_url(k, url, sizeof url))
++                snprintf(line, sizeof line, "%s", url);
++            else
++                snprintf(line, sizeof line, "Free and open source (MIT). Esc/B: back");
++            ov_text(line, r, DT_LEFT | DT_END_ELLIPSIS, RGB(130, 134, 145));
++        }
 +        else
 +            ov_text(s_launcher ? "Arrows/D-pad: move   Enter/A: change   Esc/B: back"
 +                               : "Arrows/D-pad: move   Enter/A: apply   Esc/B: close",
@@ -22703,6 +22983,7 @@ index cee70c0..e2913d3 100644
 +        return;
 +    snprintf(s_launcher_version, sizeof s_launcher_version, "%s %s",
 +             s_cfg.title, version ? version : "");
++    snprintf(s_about_version, sizeof s_about_version, "%s", version ? version : "");
 +    s_launcher_play = CreateEventA(NULL, TRUE, FALSE, NULL);
 +    if (!s_launcher_play)
 +        return;
