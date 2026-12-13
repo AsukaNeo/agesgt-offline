@@ -190,7 +190,7 @@ static void agt_default_env(void)
      * renderer=vulkan (which falls back to Direct3D 11 itself if Vulkan won't
      * start), or the CPU with renderer=software. Direct3D 11 stays the default
      * here: in races Vulkan holds 45-58 fps where Direct3D 11 holds 60
-     * (2026-12-13, likely the ~1000 visibility tests a second). */
+     * (2026-12-13, likely the ~1000 visibility tests a second).
      * Settled here, before anything asks, because the back end is chosen
      * once. The ini is the one the window reads (fb_present.c): RECOMP_INI,
      * then the working directory, then beside the exe. AGT_PB_BACKEND_SET
