@@ -1,0 +1,38 @@
+# Changelog
+
+What changed in each download. The [Releases](https://github.com/AsukaNeo/agesgt-offline/releases)
+page has the zips.
+
+## 1.0.0
+
+- **New menus.** The title screen is a row of buttons under the logo, and the
+  settings are sorted into categories (Display, Graphics, Controls, System,
+  About) with a description of the selected setting. Switches and sliders
+  show their state at a glance, and the button prompts follow what you're
+  holding: Xbox, PlayStation or the keyboard. All of AsukaNeo's ports now
+  share this layout. The About page links the other ports and the Ko-fi
+  page.
+- **PlayStation controllers.** A DualShock 4 or DualSense works on its own,
+  by USB or Bluetooth, with rumble. "PlayStation pads" is Auto by default: it
+  ignores them while an Xbox pad is connected.
+- **Master volume.**
+- **Vulkan renderer**, under Settings > Graphics > Renderer. Direct3D 11
+  stays the default for now: in races it holds 60 fps where Vulkan drops to
+  45-58.
+- **SMAA and FSR 1.** Anti-aliasing offers SMAA beside FXAA, and the window
+  filter adds AMD's FSR 1 upscaler.
+- **Render scale up to 8x** the Xbox resolution.
+- **Sharper HUD and menus at high resolutions.** HUD and menu upscaling
+  redraws the game's 2D art 2x or 4x larger with Super-xBR.
+- **Brightness**, 50% to 150%.
+- **Smoother frame generation**, with sharper edges and a steadier HUD.
+- **Toolkit moved to xboxrecomp v0.19.0**, plus four fixes to how the game's
+  code is translated (from apexJCL's fork), a guard against a rare sound
+  freeze, 16-bit surfaces cleared to the right colour, and a kernel fix for
+  timers (`KeInitializeDpc`).
+
+## 0.9.0-beta (2026-11-30)
+
+The first public build: Quick Battle races and the career at a steady 60 fps
+on a Direct3D 11 renderer, up to 4x the Xbox resolution, with a title card,
+an F10 settings menu, controller with rumble and keyboard.
