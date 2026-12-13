@@ -4,12 +4,16 @@
  * RECOMP_OVERLAY_LOGO: the project art, at the left of the F10 settings
  * overlay (xboxrecomp src/video/fb_present.c).
  * RECOMP_TITLE_CARD: the wordmark on the launcher's title card.
+ * RECOMP_TITLE_MARK: the author's mark, in a corner of that card.
+ * RECOMP_THEME: the settings menu's colours and fonts.
  * Embedded so a packaged build needs no assets folder beside it. */
 #include <winver.h>
 
 RECOMP_ICON ICON "@AGT_ICON@"
 RECOMP_OVERLAY_LOGO RCDATA "@AGT_LOGO@"
 RECOMP_TITLE_CARD RCDATA "@AGT_LOGO@"
+RECOMP_TITLE_MARK RCDATA "@AGT_TITLE_MARK@"
+RECOMP_THEME RCDATA "@AGT_THEME@"
 
 /* What Explorer shows under Properties > Details. */
 VS_VERSION_INFO VERSIONINFO

@@ -68,6 +68,8 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE AGT_VERSION="${AGT_VERSION}")
 # folder. The version in the four numbers a VERSIONINFO takes: "dev" is 0,0,0,0.
 set(AGT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/agesgt-offline.ico")
 set(AGT_LOGO "${CMAKE_CURRENT_SOURCE_DIR}/assets/agesgt-offline-logo.png")
+set(AGT_TITLE_MARK "${CMAKE_CURRENT_SOURCE_DIR}/assets/asukaneo-mark.png")
+set(AGT_THEME "${CMAKE_CURRENT_SOURCE_DIR}/assets/agesgt-offline-theme.txt")
 set(AGT_VERSION_RC "0,0,0,0")
 if(AGT_VERSION MATCHES "([0-9]+)\\.([0-9]+)\\.([0-9]+)")
     set(AGT_VERSION_RC "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0")

@@ -1,0 +1,15 @@
+; The settings menu's look, linked into the exe as RECOMP_THEME
+; (xboxrecomp src/video/fb_present.c, theme_load). The layout and fonts
+; are the same in every AsukaNeo port; the accent follows the AgesGT
+; Offline logo's orange-red.
+accent  = #F0461E
+panel   = #0C0C0E
+side    = #000000
+select  = #3C140A
+text    = #D2D2D2
+dim     = #84848A
+value   = #FFFFFF
+hot     = #FF7A3C
+font    = Segoe UI
+heading = Bahnschrift
+caps    = 1
