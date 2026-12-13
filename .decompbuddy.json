@@ -1,0 +1,5 @@
+{
+  "title": "Sega GT Online (AgesGT Offline)",
+  "description": "AgesGT Offline is Sega GT Online for the original Xbox, recompiled to run natively on Windows: no emulator. Quick Battle races and the career play at a steady 60 fps, with the cars' lighting and reflections on the GPU, up to 8x the Xbox resolution, SMAA and FSR 1, frame generation, and controller with rumble or keyboard. Xbox Live is gone, so the online modes don't work.",
+  "install_notes": "Needs your own Sega GT Online for the original Xbox, the North American release (default.xbe SHA-1 4e074f964a653c17e105ba578d40b06b0af53f92), as a disc image (.iso) or its files. Unzip the release anywhere outside Program Files, start agesgt_offline.exe and choose your disc image or game folder when it asks. A disc image is unpacked next to the exe, so leave about 4 GB free. Needs 64-bit Windows 10 or 11 and a graphics card with Direct3D 11."
+}
