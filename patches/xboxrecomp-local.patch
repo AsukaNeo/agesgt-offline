@@ -2530,7 +2530,7 @@ index 1259d2e..bea7b68 100644
   * in templates/runtime/recomp_types.h for generated code. */
  void xbox_Cpuid(uint32_t leaf, uint32_t subleaf, uint32_t out[4]);
 diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
-index 2c61727..45d7ad4 100644
+index 2c61727..5d15179 100644
 --- a/src/kernel/kernel_bridge.c
 +++ b/src/kernel/kernel_bridge.c
 @@ -94,6 +94,8 @@ static int bridge_va_mapped(uint32_t va, uint32_t bytes)
@@ -2596,7 +2596,121 @@ index 2c61727..45d7ad4 100644
      guest_cpu_join();
      bridge_run_thread_inline(fn, ctx1, ctx2);
      guest_cpu_part();
-@@ -1875,6 +1911,53 @@ static void bridge_HalReturnToFirmware(void)
+@@ -1779,6 +1815,113 @@ static void bridge_ExQueryNonVolatileSetting(void)
+     g_eax = (uint32_t)st;
+ }
+ 
++#if defined(_WIN32)
++/* [rl2] Runs the relaunched copy and waits for the game to end.
++ *
++ * A title can relaunch itself again and again (Dave Mirra 2 reboots to
++ * itself every few minutes left at the title screen). If every copy waited
++ * on the next one, each relaunch left a copy behind holding its memory and
++ * GPU device (about 550 MB each in Dave Mirra 2). Instead the first copy puts
++ * the game in a job and waits for the job to empty; a copy that is itself
++ * a relaunch starts the next one in the same job and exits at once.
++ * Closing the first copy (taskkill on it) ends the whole job.
++ * Returns the exit code to leave with, or -1 if the copy did not start. */
++static long relaunch_run(const STARTUPINFOA *si_in, int nested)
++{
++    STARTUPINFOA si = *si_in;
++    PROCESS_INFORMATION pi;
++    HANDLE job = NULL, port = NULL, last = NULL;
++    DWORD code = 0, msg, last_pid = 0;
++    ULONG_PTR key;
++    LPOVERLAPPED ov;
++
++    if (nested) {
++        /* Inherits the job of the first copy, which waits for it. */
++        if (!CreateProcessA(NULL, GetCommandLineA(), NULL, NULL, TRUE, 0,
++                            NULL, NULL, &si, &pi))
++            return -1;
++        CloseHandle(pi.hThread);
++        CloseHandle(pi.hProcess);
++        return 0;
++    }
++
++    job = CreateJobObjectA(NULL, NULL);
++    port = job ? CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1) : NULL;
++    if (port) {
++        JOBOBJECT_ASSOCIATE_COMPLETION_PORT acp;
++        JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim;
++
++        acp.CompletionKey = job;
++        acp.CompletionPort = port;
++        memset(&lim, 0, sizeof(lim));
++        lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
++        if (!SetInformationJobObject(job, JobObjectAssociateCompletionPortInformation,
++                                     &acp, sizeof(acp)) ||
++            !SetInformationJobObject(job, JobObjectExtendedLimitInformation,
++                                     &lim, sizeof(lim))) {
++            CloseHandle(port);
++            port = NULL;
++        }
++    }
++
++    /* RECOMP_RELAUNCH_JOB tells the copies they are in the job. */
++    if (port)
++        SetEnvironmentVariableA("RECOMP_RELAUNCH_JOB", "1");
++    if (!CreateProcessA(NULL, GetCommandLineA(), NULL, NULL, TRUE,
++                        port ? CREATE_SUSPENDED : 0, NULL, NULL, &si, &pi)) {
++        if (port) CloseHandle(port);
++        if (job) CloseHandle(job);
++        return -1;
++    }
++
++    if (port && !AssignProcessToJobObject(job, pi.hProcess)) {
++        /* Not in the job after all: start it again without the marker. */
++        TerminateProcess(pi.hProcess, 0);
++        CloseHandle(pi.hThread);
++        CloseHandle(pi.hProcess);
++        CloseHandle(port);
++        port = NULL;
++        SetEnvironmentVariableA("RECOMP_RELAUNCH_JOB", NULL);
++        if (!CreateProcessA(NULL, GetCommandLineA(), NULL, NULL, TRUE, 0,
++                            NULL, NULL, &si, &pi))
++            return -1;
++    }
++    if (!port) {
++        /* No job: wait on this copy alone, as before. */
++        WaitForSingleObject(pi.hProcess, INFINITE);
++        GetExitCodeProcess(pi.hProcess, &code);
++        return (long)code;
++    }
++
++    last = pi.hProcess;
++    last_pid = pi.dwProcessId;
++    ResumeThread(pi.hThread);
++    CloseHandle(pi.hThread);
++
++    /* The newest copy is the game; its exit code is the one to keep. */
++    while (GetQueuedCompletionStatus(port, &msg, &key, &ov, INFINITE)) {
++        if (key != (ULONG_PTR)job)
++            continue;
++        if (msg == JOB_OBJECT_MSG_NEW_PROCESS) {
++            DWORD pid = (DWORD)(ULONG_PTR)ov;
++            HANDLE h = pid == last_pid ? NULL
++                : OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
++                              FALSE, pid);
++            if (h) {
++                CloseHandle(last);
++                last = h;
++                last_pid = pid;
++            }
++        } else if (msg == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO) {
++            break;
++        }
++    }
++    WaitForSingleObject(last, INFINITE);
++    GetExitCodeProcess(last, &code);
++    return (long)code;
++}
++#endif
++
+ /* HalReturnToFirmware(Routine) - the title asking to reboot or quit.
+  *
+  * It never returns on hardware. Returning here would let the game run on past
+@@ -1875,6 +2018,49 @@ static void bridge_HalReturnToFirmware(void)
                      waited);
      }
  
@@ -2620,8 +2734,7 @@ index 2c61727..45d7ad4 100644
 +            lf = fopen(lp, "wb");
 +            if (lf) {
 +                STARTUPINFOA si;
-+                PROCESS_INFORMATION pi;
-+                DWORD code = 0;
++                long code;
 +                uint32_t i;
 +
 +                for (i = 0; i < 4096; i++)
@@ -2635,12 +2748,9 @@ index 2c61727..45d7ad4 100644
 +                si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
 +                fprintf(stderr, "  [KERNEL] relaunching title with saved launch data\n");
 +                fflush(stderr); fflush(stdout);
-+                if (CreateProcessA(NULL, GetCommandLineA(), NULL, NULL, TRUE, 0,
-+                                   NULL, NULL, &si, &pi)) {
-+                    WaitForSingleObject(pi.hProcess, INFINITE);
-+                    GetExitCodeProcess(pi.hProcess, &code);
-+                    ExitProcess(code);
-+                }
++                code = relaunch_run(&si, getenv("RECOMP_RELAUNCH_JOB") != NULL);
++                if (code != -1)
++                    ExitProcess((DWORD)code);
 +                fprintf(stderr, "  [KERNEL] relaunch failed (%lu)\n", GetLastError());
 +            }
 +        }
@@ -2650,7 +2760,7 @@ index 2c61727..45d7ad4 100644
      xbox_HalReturnToFirmware(routine);
  }
  
-@@ -2031,7 +2114,128 @@ static HANDLE ke_guest_event_prepare(uint32_t guest_va, int *type)
+@@ -2031,7 +2217,128 @@ static HANDLE ke_guest_event_prepare(uint32_t guest_va, int *type)
      return h;
  }
  
@@ -2780,7 +2890,7 @@ index 2c61727..45d7ad4 100644
  static void bridge_KeSetEvent(void)
  {
      uint32_t guest_va = STACK_ARG(0);
-@@ -2053,6 +2257,16 @@ static void bridge_KeSetEvent(void)
+@@ -2053,6 +2360,16 @@ static void bridge_KeSetEvent(void)
          }
      }
      h = ke_shadow_lookup(guest_va);
@@ -2797,7 +2907,7 @@ index 2c61727..45d7ad4 100644
      if (!h)
          h = bridge_resolve_handle(guest_va);
      if (!h)
-@@ -2064,6 +2278,24 @@ static void bridge_KeSetEvent(void)
+@@ -2064,6 +2381,24 @@ static void bridge_KeSetEvent(void)
  }
  
  /* ── KeWaitForSingleObject (ordinal 159) ─────────────────── */
@@ -2822,7 +2932,7 @@ index 2c61727..45d7ad4 100644
  static void bridge_KeWaitForSingleObject(void)
  {
      uint32_t object = STACK_ARG(0);
-@@ -2084,11 +2316,19 @@ static void bridge_KeWaitForSingleObject(void)
+@@ -2084,11 +2419,19 @@ static void bridge_KeWaitForSingleObject(void)
                  (BOOLEAN)alertable, XBOX_TO_NATIVE(timeout_ptr));
              if (g_eax == 0 && type == 1)               /* synchronization: consumed */
                  BRIDGE_MEM32(object + 4) = 0;
@@ -2842,7 +2952,7 @@ index 2c61727..45d7ad4 100644
      if (!h)
          h = bridge_resolve_handle(object);
      if (!h)
-@@ -2097,6 +2337,7 @@ static void bridge_KeWaitForSingleObject(void)
+@@ -2097,6 +2440,7 @@ static void bridge_KeWaitForSingleObject(void)
      g_eax = (uint32_t)xbox_KeWaitForSingleObject(
          h, wait_reason, wait_mode,
          (BOOLEAN)alertable, XBOX_TO_NATIVE(timeout_ptr));
@@ -2850,7 +2960,7 @@ index 2c61727..45d7ad4 100644
  }
  
  /* ── NtWaitForSingleObject (ordinal 233) ─────────────────── */
-@@ -2456,6 +2697,8 @@ static void bridge_AvSetDisplayMode(void)
+@@ -2456,6 +2800,8 @@ static void bridge_AvSetDisplayMode(void)
           * correctly a few megabytes away. */
          if (fb_va && fb_va < XBOX_CONTIG_SIZE)
              fb_va = XBOX_CONTIG_BASE + fb_va;
@@ -2859,7 +2969,7 @@ index 2c61727..45d7ad4 100644
  
          xbox_FramebufferWindowSet(fb_va, pitch);
          xbox_FramebufferWindowStart();
-@@ -2557,6 +2800,11 @@ static void bridge_HalReadSMCTrayState(void)
+@@ -2557,6 +2903,11 @@ static void bridge_HalReadSMCTrayState(void)
   *
   * Returns 1 if the routine was found and called.
   */
@@ -2871,7 +2981,7 @@ index 2c61727..45d7ad4 100644
  static int kernel_run_dpc(uint32_t dpc_va, uint32_t arg1, uint32_t arg2)
  {
      uint32_t routine, context;
-@@ -2568,6 +2816,8 @@ static int kernel_run_dpc(uint32_t dpc_va, uint32_t arg1, uint32_t arg2)
+@@ -2568,6 +2919,8 @@ static int kernel_run_dpc(uint32_t dpc_va, uint32_t arg1, uint32_t arg2)
      context = BRIDGE_MEM32(dpc_va + 16);
      if (!routine)
          return 0;
@@ -2880,7 +2990,7 @@ index 2c61727..45d7ad4 100644
  
      fn = recomp_lookup(routine);
      if (!fn) fn = recomp_lookup_manual(routine);
-@@ -2609,6 +2859,9 @@ static int kernel_run_dpc(uint32_t dpc_va, uint32_t arg1, uint32_t arg2)
+@@ -2609,6 +2962,9 @@ static int kernel_run_dpc(uint32_t dpc_va, uint32_t arg1, uint32_t arg2)
   * The lock is the one-CPU gate the device models deliver ISRs under (one
   * for all interrupts, not the interrupt object's own).
   */
@@ -2890,7 +3000,7 @@ index 2c61727..45d7ad4 100644
  static void bridge_KeSynchronizeExecution(void)
  {
      uint32_t routine = STACK_ARG(1);
-@@ -2643,7 +2896,10 @@ static void bridge_KeSynchronizeExecution(void)
+@@ -2643,7 +2999,10 @@ static void bridge_KeSynchronizeExecution(void)
      xbox_DispatchGateEnter();
      {
          int took = xbox_GuestCpuEnterCallback();
@@ -2902,7 +3012,7 @@ index 2c61727..45d7ad4 100644
          xbox_GuestCpuLeaveCallback(took);
      }
      xbox_DispatchGateLeave();
-@@ -2823,19 +3079,34 @@ static int kernel_call_isr(uint32_t vector)
+@@ -2823,19 +3182,34 @@ static int kernel_call_isr(uint32_t vector)
   * bit 24 to say the PCRTC block is the source. Without those the handler looks,
   * finds nothing, and correctly declines.
   *
@@ -2941,7 +3051,7 @@ index 2c61727..45d7ad4 100644
  
  /* Milliseconds on the performance counter, for the vblank schedule, the
   * kernel timers and the vblank ack wait. GetTickCount64 is not good enough
-@@ -3078,174 +3349,67 @@ static int kernel_vblank_mode(void)
+@@ -3078,174 +3452,67 @@ static int kernel_vblank_mode(void)
  /* The one vblank count. The tick increments it directly, the 60 Hz
   * schedule through kernel_vblank_count; only one of the two ever runs. */
  static volatile LONG g_vblank_total;
@@ -3166,7 +3276,7 @@ index 2c61727..45d7ad4 100644
  
  /* A software-method trap (xbox_Nv2aPgraphRaise) latched in PGRAPH: the
   * GPU thread asks, and the timer thread, which has a guest stack and a TIB,
-@@ -3296,87 +3460,56 @@ static void kernel_gpu_trap_tick(void)
+@@ -3296,87 +3563,56 @@ static void kernel_gpu_trap_tick(void)
      }
  }
  
@@ -3292,7 +3402,7 @@ index 2c61727..45d7ad4 100644
          if (n++ < 3)
              fprintf(stderr, "  [NV2A] vblank -> ISR %s\n",
                      claimed < 0 ? "not callable" :
-@@ -3432,6 +3565,473 @@ static int kernel_drain_dpcs(int *ran)
+@@ -3432,6 +3668,473 @@ static int kernel_drain_dpcs(int *ran)
      }
  }
  
@@ -3766,7 +3876,7 @@ index 2c61727..45d7ad4 100644
  /* The timer thread's drain, for tests/irq_progress: the timer thread itself
   * cannot start without a title's TLS image for its TIB. */
  int xbox_DpcDrainTimer(int *ran)
-@@ -3460,9 +4060,122 @@ int xbox_DpcDrainHere(void)
+@@ -3460,9 +4163,122 @@ int xbox_DpcDrainHere(void)
   * VOID KeInitializeDpc(PKDPC Dpc, PKDEFERRED_ROUTINE DeferredRoutine,
   *                       PVOID DeferredContext)
   *
@@ -3891,7 +4001,7 @@ index 2c61727..45d7ad4 100644
  static void bridge_KeInitializeDpc(void)
  {
      uint32_t dpc_va = STACK_ARG(0);
-@@ -3473,18 +4186,19 @@ static void bridge_KeInitializeDpc(void)
+@@ -3473,18 +4289,19 @@ static void bridge_KeInitializeDpc(void)
       * makes this memset write through NULL inside the bridge. The export
       * returns void, so refusing is doing nothing -- which is what the real
       * kernel does with an object it cannot write. */
@@ -3914,7 +4024,7 @@ index 2c61727..45d7ad4 100644
      g_eax = 0;
  }
  
-@@ -3698,9 +4412,19 @@ static int kernel_timer_paced(void)
+@@ -3698,9 +4515,19 @@ static int kernel_timer_paced(void)
  {
      static int paced = -1;
  
@@ -3937,7 +4047,7 @@ index 2c61727..45d7ad4 100644
      return paced;
  }
  
-@@ -3779,6 +4503,13 @@ static int kernel_fire_timers(long long now, long long *next_due_ms)
+@@ -3779,6 +4606,13 @@ static int kernel_fire_timers(long long now, long long *next_due_ms)
   * vblank or the 10 ms tick, and the title's vblank callback, which runs in
   * such a DPC, came up to 10 ms late -- the flip landed late with it. Now the
   * next pass comes within 1 ms while DPCs wait on the gate. */
@@ -3951,7 +4061,7 @@ index 2c61727..45d7ad4 100644
  static void kernel_timer_loop_ns(void)
  {
      const uint64_t ms = 1000000u;
-@@ -3848,6 +4579,7 @@ static DWORD WINAPI kernel_timer_thread(LPVOID unused)
+@@ -3848,6 +4682,7 @@ static DWORD WINAPI kernel_timer_thread(LPVOID unused)
          }
          g_fs_base = tib;
      }
@@ -3959,7 +4069,7 @@ index 2c61727..45d7ad4 100644
  
      if (!kernel_timer_paced()) {
          /* Neither the 60 Hz vblank nor the gate: the 10 ms tick, the
-@@ -3857,11 +4589,15 @@ static DWORD WINAPI kernel_timer_thread(LPVOID unused)
+@@ -3857,11 +4692,15 @@ static DWORD WINAPI kernel_timer_thread(LPVOID unused)
              long long timer_due;
              int ran;
  
@@ -3980,7 +4090,7 @@ index 2c61727..45d7ad4 100644
          }
      }
  
-@@ -4183,6 +4919,9 @@ static HANDLE bridge_resolve_handle(uint32_t token)
+@@ -4183,6 +5022,9 @@ static HANDLE bridge_resolve_handle(uint32_t token)
      return (HANDLE)(uintptr_t)token;
  }
  
@@ -3990,7 +4100,7 @@ index 2c61727..45d7ad4 100644
  static HANDLE bridge_take_handle(uint32_t token)
  {
      if ((token & 0xFF000000u) == BRIDGE_HANDLE_TAG) {
-@@ -5110,25 +5849,84 @@ static void bridge_NtQueryDirectoryFile(void)
+@@ -5110,25 +5952,84 @@ static void bridge_NtQueryDirectoryFile(void)
      bridge_write_iostatus(ios_va, ios.Status, (uint32_t)ios.Information);
  }
  
@@ -4079,7 +4189,7 @@ index 2c61727..45d7ad4 100644
      if (retlen_va) BRIDGE_MEM32(retlen_va) = (uint32_t)len;
  
      /* Say so when the buffer could not be filled.
-@@ -5471,6 +6269,77 @@ static void bridge_RtlRaiseException(void)
+@@ -5471,6 +6372,77 @@ static void bridge_RtlRaiseException(void)
      if (raise_count <= 10) {
          fprintf(stderr, "  [KERNEL] RtlRaiseException: record=0x%08X code=0x%08X (#%d)\n",
                  record_ptr, code, raise_count);
@@ -4157,7 +4267,7 @@ index 2c61727..45d7ad4 100644
          fflush(stderr);
      }
  
-@@ -5488,6 +6357,19 @@ static void bridge_RtlRaiseException(void)
+@@ -5488,6 +6460,19 @@ static void bridge_RtlRaiseException(void)
          _clearfp();
      }
  
@@ -4177,7 +4287,7 @@ index 2c61727..45d7ad4 100644
      g_eax = 0;
  }
  
-@@ -5677,10 +6559,12 @@ static void bridge_KeQueryBasePriorityThread(void)
+@@ -5677,10 +6662,12 @@ static void bridge_KeQueryBasePriorityThread(void)
      g_eax = h ? (uint32_t)xbox_KeQueryBasePriorityThread(h) : 0;
  }
  
@@ -4192,7 +4302,7 @@ index 2c61727..45d7ad4 100644
  }
  
  /* ── KeStallExecutionProcessor (ordinal 151, 1 arg) */
-@@ -8539,6 +9423,8 @@ static void bridge_KePulseEvent(void)
+@@ -8539,6 +9526,8 @@ static void bridge_KePulseEvent(void)
          }
      }
      h = ke_shadow_lookup(guest_va);
@@ -4201,7 +4311,7 @@ index 2c61727..45d7ad4 100644
      if (!h)
          h = XBOX_TO_NATIVE(guest_va);
      if (h)
-@@ -8607,6 +9493,14 @@ static void bridge_KeResetEvent(void)
+@@ -8607,6 +9596,14 @@ static void bridge_KeResetEvent(void)
          }
      }
      h = ke_shadow_lookup(guest_va);
@@ -4216,7 +4326,7 @@ index 2c61727..45d7ad4 100644
      if (!h)
          h = XBOX_TO_NATIVE(guest_va);
      if (h)
-@@ -8622,9 +9516,11 @@ static void bridge_KeResumeThread(void)
+@@ -8622,9 +9619,11 @@ static void bridge_KeResumeThread(void)
      if (!hThread)
          hThread = XBOX_TO_NATIVE(STACK_ARG(0));
  
@@ -4231,7 +4341,7 @@ index 2c61727..45d7ad4 100644
          g_eax = 0;
  }
  
-@@ -8635,9 +9531,11 @@ static void bridge_KeSuspendThread(void)
+@@ -8635,9 +9634,11 @@ static void bridge_KeSuspendThread(void)
      if (!hThread)
          hThread = XBOX_TO_NATIVE(STACK_ARG(0));
  
@@ -4246,7 +4356,7 @@ index 2c61727..45d7ad4 100644
          g_eax = 0;
  }
  
-@@ -8839,6 +9737,16 @@ static void bridge_KeSetEventBoostPriority(void)
+@@ -8839,6 +9840,16 @@ static void bridge_KeSetEventBoostPriority(void)
      (void)increment;
  
      h = ke_shadow_lookup(guest_va);
@@ -4263,7 +4373,7 @@ index 2c61727..45d7ad4 100644
      if (!h)
          h = XBOX_TO_NATIVE(guest_va);
      if (h)
-@@ -8856,11 +9764,11 @@ static void bridge_KeSetPriorityProcess(void)
+@@ -8856,11 +9867,11 @@ static void bridge_KeSetPriorityProcess(void)
  }
  
  /* --- KeSetPriorityThread (ordinal 148, 2 args = 8 bytes) --- */
@@ -4278,7 +4388,7 @@ index 2c61727..45d7ad4 100644
  }
  
  /* --- KeTestAlertThread (ordinal 155, 1 arg = 4 bytes) --- */
-@@ -10969,6 +11877,8 @@ static void kernel_thunk_dispatch_body(void)
+@@ -10969,6 +11980,8 @@ static void kernel_thunk_dispatch_body(void)
          DWORD now = GetTickCount();
          if (last_summary_tick == 0) last_summary_tick = now;
          if (now - last_summary_tick >= 2000 && g_kernel_call_count > 200) {
@@ -4287,7 +4397,7 @@ index 2c61727..45d7ad4 100644
              fprintf(stderr, "  [KERNEL] summary: %lld total calls, latest ordinal %u (slot %d) esp=0x%08X\n",
                      g_kernel_call_count, ordinal, slot, g_esp);
              /* And which ones, ranked. "Latest" names whatever the sample
-@@ -11175,6 +12085,151 @@ void xbox_kernel_set_ordinal_remap(const unsigned short *map, int count)
+@@ -11175,6 +12188,151 @@ void xbox_kernel_set_ordinal_remap(const unsigned short *map, int count)
      g_ordinal_remap_count = count;
  }
  
@@ -4439,7 +4549,7 @@ index 2c61727..45d7ad4 100644
  void xbox_kernel_bridge_init(void)
  {
      int i;
-@@ -11188,6 +12243,8 @@ void xbox_kernel_bridge_init(void)
+@@ -11188,6 +12346,8 @@ void xbox_kernel_bridge_init(void)
       * other thread. */
      xbox_DpcMarkGuestThread();
      guest_cpu_join();
@@ -4448,7 +4558,7 @@ index 2c61727..45d7ad4 100644
      fprintf(stderr, "  Kernel thunk bridge: resolving %d entries at 0x%08X\n",
              g_thunk_table_count, g_thunk_table_base);
  
-@@ -11321,3 +12378,17 @@ void xbox_kernel_bridge_init(void)
+@@ -11321,3 +12481,17 @@ void xbox_kernel_bridge_init(void)
              KERNEL_VA_BASE, KERNEL_VA_BASE + (resolved - 1) * 4);
  
  }
@@ -6132,10 +6242,10 @@ index c2aece7..1e7f383 100644
  NTSTATUS __stdcall xbox_PhyInitialize(BOOLEAN ForceReset, PVOID Param2)
 diff --git a/src/kernel/nv2a_gpu.h b/src/kernel/nv2a_gpu.h
 new file mode 100644
-index 0000000..0abe30c
+index 0000000..afe6ac6
 --- /dev/null
 +++ b/src/kernel/nv2a_gpu.h
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,148 @@
 +#ifndef NV2A_GPU_H
 +#define NV2A_GPU_H
 +
@@ -6162,6 +6272,16 @@ index 0000000..0abe30c
 +/* Samples passing the depth test between begin and end (visibility tests). */
 +void nv2a_gpu_zpass_begin(void);
 +uint64_t nv2a_gpu_zpass_end(void);
++/* [vq1] The same without waiting (nv2a_gpu_d3d11.cpp): end_async returns a
++ * query id holding one reference (or -1 with the count already in *now),
++ * peek gives its count once the GPU has answered, ref adds or drops
++ * references. zpass_async: off with RECOMP_VIS_SYNC=1. */
++int nv2a_gpu_zpass_async(void);
++int nv2a_gpu_zpass_end_async(uint64_t *now);
++/* wait: 0 asks without sending queued GPU work, 2 asks and sends it,
++ * 1 waits for the answer. */
++int nv2a_gpu_zpass_peek(int id, uint64_t *samples, int wait);
++void nv2a_gpu_zpass_ref(int id, int delta);
 +
 +#define NV2A_GPU_MAX_VERTICES 65536u
 +#define NV2A_GPU_MAX_INDICES 196608u
@@ -6276,10 +6396,10 @@ index 0000000..0abe30c
 +#endif
 diff --git a/src/kernel/nv2a_gpu_d3d11.cpp b/src/kernel/nv2a_gpu_d3d11.cpp
 new file mode 100644
-index 0000000..0ffe143
+index 0000000..db527af
 --- /dev/null
 +++ b/src/kernel/nv2a_gpu_d3d11.cpp
-@@ -0,0 +1,4633 @@
+@@ -0,0 +1,4739 @@
 +#include "nv2a_gpu.h"
 +#include <d3d11.h>
 +#include <d3d11_1.h>
@@ -8194,9 +8314,56 @@ index 0000000..0ffe143
 +static ComPtr<ID3D11Query> zpass_query;
 +static bool zpass_open;
 +
++/* [vq1] Visibility tests without the stall.
++ *
++ * The read-back-at-once query above drains the GPU at every counted batch.
++ * Dave Mirra 2 tests about 80 proxies a frame (its lens flares and culling),
++ * and the stalls alone held its levels to 35-45 fps. On the console the
++ * answer is asynchronous too: GET_REPORT writes the report when the GPU gets
++ * there, and D3D's GetVisibilityTestResult says "incomplete" until it has.
++ *
++ * So each counted batch gets a query of its own from a pool, ended and not
++ * waited for; the executor (nv2a_pb_exec.c) keeps the report until its
++ * queries have answered and writes it then. A query is busy while anything
++ * still needs its count (zq_ref). The pool running dry falls back to the
++ * stalling query. RECOMP_VIS_SYNC=1 keeps the old way throughout. */
++#define ZQ_MAX 256
++static ComPtr<ID3D11Query> zq[ZQ_MAX];
++static int zq_ref[ZQ_MAX];
++static bool zq_done[ZQ_MAX];
++static UINT64 zq_val[ZQ_MAX];
++static int zq_cur = -1;              /* the open pool query; -1: the stalling one */
++
++extern "C" int nv2a_gpu_zpass_async(void)
++{
++    static int on = -1;
++    if (on < 0) {
++        const char *v = std::getenv("RECOMP_VIS_SYNC");
++        on = !(v && *v && *v != '0');
++    }
++    return on;
++}
++
 +extern "C" void nv2a_gpu_zpass_begin(void)
 +{
 +    if (!nv2a_gpu_available() || zpass_open) return;
++    zq_cur = -1;
++    if (nv2a_gpu_zpass_async()) {
++        for (int i = 0; i < ZQ_MAX; i++) {
++            if (zq_ref[i]) continue;
++            if (!zq[i]) {
++                D3D11_QUERY_DESC description = {D3D11_QUERY_OCCLUSION, 0};
++                if (FAILED(device->CreateQuery(&description, &zq[i]))) break;
++            }
++            zq_cur = i;
++            break;
++        }
++    }
++    if (zq_cur >= 0) {
++        context->Begin(zq[zq_cur].Get());
++        zpass_open = true;
++        return;
++    }
 +    if (!zpass_query) {
 +        D3D11_QUERY_DESC description = {D3D11_QUERY_OCCLUSION, 0};
 +        if (FAILED(device->CreateQuery(&description, &zpass_query))) return;
@@ -8205,11 +8372,70 @@ index 0000000..0ffe143
 +    zpass_open = true;
 +}
 +
++/* End the open test. A pool query: its id, holding one reference, and
++ * *now = 0. The stalling one: -1, with its count in *now. */
++extern "C" int nv2a_gpu_zpass_end_async(uint64_t *now)
++{
++    *now = 0;
++    if (!zpass_open) return -1;
++    if (zq_cur < 0) {
++        *now = nv2a_gpu_zpass_end();
++        return -1;
++    }
++    zpass_open = false;
++    context->End(zq[zq_cur].Get());
++    zq_ref[zq_cur] = 1;
++    zq_done[zq_cur] = false;
++    int id = zq_cur;
++    zq_cur = -1;
++    return id;
++}
++
++/* A pool query's count: 1 and *samples once the GPU has answered, 0 while
++ * it has not. wait 1 waits for it; 0 only asks, so a query still in the
++ * recorded work stays unanswered until something sends that work; 2 asks
++ * and sends it. Sending is cheap on a D3D11 driver but is a whole submit on
++ * Vulkan, which ends the pass, so the look right after a report is queued
++ * only asks. */
++extern "C" int nv2a_gpu_zpass_peek(int id, uint64_t *samples, int wait)
++{
++    if (id < 0 || id >= ZQ_MAX || !zq[id]) { *samples = 0; return 1; }
++    if (!zq_done[id]) {
++        UINT64 s = 0;
++        HRESULT result;
++        for (;;) {
++            result = context->GetData(zq[id].Get(), &s, sizeof s,
++                                      wait ? 0 : D3D11_ASYNC_GETDATA_DONOTFLUSH);
++            if (result != S_FALSE) break;
++            if (wait != 1) return 0;
++            SwitchToThread();
++        }
++        zq_val[id] = SUCCEEDED(result) ? s / ((UINT64)render_scale() * render_scale()) : 0;
++        zq_done[id] = true;
++    }
++    *samples = zq_val[id];
++    return 1;
++}
++
++extern "C" void nv2a_gpu_zpass_ref(int id, int delta)
++{
++    if (id < 0 || id >= ZQ_MAX) return;
++    zq_ref[id] += delta;
++    if (zq_ref[id] < 0) zq_ref[id] = 0;
++}
++
 +extern "C" uint64_t nv2a_gpu_zpass_end(void)
 +{
 +    UINT64 samples = 0;
 +    HRESULT result;
 +    if (!zpass_open) return 0;
++    if (zq_cur >= 0) {                       /* a pool query: end it and wait */
++        uint64_t now, count = 0;
++        int id = nv2a_gpu_zpass_end_async(&now);
++        nv2a_gpu_zpass_peek(id, &count, 1);
++        nv2a_gpu_zpass_ref(id, -1);
++        return count;
++    }
 +    zpass_open = false;
 +    context->End(zpass_query.Get());
 +    while ((result = context->GetData(zpass_query.Get(), &samples, sizeof samples, 0)) == S_FALSE)
@@ -11486,7 +11712,7 @@ index 0000000..c3a3285
 +#endif
 \ No newline at end of file
 diff --git a/src/kernel/nv2a_pb_exec.c b/src/kernel/nv2a_pb_exec.c
-index fa82d87..d9e23ba 100644
+index fa82d87..66f1e7f 100644
 --- a/src/kernel/nv2a_pb_exec.c
 +++ b/src/kernel/nv2a_pb_exec.c
 @@ -32,12 +32,6 @@
@@ -14182,7 +14408,7 @@ index fa82d87..d9e23ba 100644
      xf_set_viewport();
      {
          const VertexAttr *tc = texcoord_attr();
-@@ -3715,45 +3732,1794 @@ static void raster_batch_program(void)
+@@ -3715,45 +3732,1941 @@ static void raster_batch_program(void)
      }
      if (s_gpu.texs[0].valid)
          note_texture_use();
@@ -14358,6 +14584,15 @@ index fa82d87..d9e23ba 100644
 +}
 +
 +static int s_tp_stall_seen;   /* a FLIP_STALL came: frames go to the window there, not at a clear */
++
++/* A visibility report: the stamp, the count and 0 for "done". */
++static void vis_write(uint32_t at, uint64_t stamp, uint32_t count)
++{
++    uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
++    memcpy(mem + at, &stamp, 8);
++    memcpy(mem + at + 8, &count, 4);
++    *(volatile uint32_t *)(mem + at + 12) = 0;    /* "done", last */
++}
 +
 +/* ---- GPU back end: D3D11 (RECOMP_PB_BACKEND=d3d11) ------------------------
 + *
@@ -15134,6 +15369,130 @@ index fa82d87..d9e23ba 100644
 +    }
 +}
 +
++/* [vq1] Visibility reports that wait for their GPU queries.
++ *
++ * Counted batches since the last CLEAR_REPORT_VALUE leave their query ids
++ * in s_vq_ids (each holding a reference); a GET_REPORT with any out takes a
++ * reference of its own on each and queues here, and vis_poll writes the
++ * reports, in order, as the queries answer. Everything here runs on the
++ * thread that walks the pushbuffer, which is the one that owns the D3D11
++ * context. The counts the CPU rasterizer adds stay in s_gpu.zpass_count and
++ * go in as the report's base. */
++#define VQ_EPOCH 64
++#define VR_MAX 128
++static int s_vq_ids[VQ_EPOCH];
++static int s_vq_n;
++typedef struct {
++    uint32_t at, base;
++    uint64_t stamp;
++    int n;
++    int ids[VQ_EPOCH];
++} VisReport;
++static VisReport s_vr[VR_MAX];
++static unsigned s_vr_head, s_vr_tail;
++static uint64_t s_vr_queued, s_vr_late;     /* reports queued; not ready at the first look */
++static uint64_t s_vr_flushes;               /* idle polls that sent the recorded work */
++static unsigned s_vr_wait_tail = ~0u;       /* the oldest report the idle poll has seen waiting */
++static LONGLONG s_vr_wait_since;
++
++static void vis_clear(void)
++{
++    int i;
++    for (i = 0; i < s_vq_n; i++)
++        nv2a_gpu_zpass_ref(s_vq_ids[i], -1);
++    s_vq_n = 0;
++}
++
++static void vis_counted_end(void)
++{
++    uint64_t now = 0;
++    int id = nv2a_gpu_zpass_end_async(&now);
++    if (id >= 0 && s_vq_n < VQ_EPOCH) {
++        s_vq_ids[s_vq_n++] = id;
++        return;
++    }
++    if (id >= 0) {                                /* too many: count it now */
++        nv2a_gpu_zpass_peek(id, &now, 1);
++        nv2a_gpu_zpass_ref(id, -1);
++    }
++    s_gpu.zpass_count += (uint32_t)now;
++}
++
++/* Write every queued report whose queries have answered, oldest first;
++ * with wait, wait for them all. 1 when none is left. */
++static int vis_poll(int wait)
++{
++    while (s_vr_tail != s_vr_head) {
++        VisReport *r = &s_vr[s_vr_tail % VR_MAX];
++        uint32_t sum = r->base;
++        int i;
++        for (i = 0; i < r->n; i++) {
++            uint64_t c = 0;
++            if (!nv2a_gpu_zpass_peek(r->ids[i], &c, wait))
++                return 0;
++            sum += (uint32_t)c;
++        }
++        vis_write(r->at, r->stamp, sum);
++        for (i = 0; i < r->n; i++)
++            nv2a_gpu_zpass_ref(r->ids[i], -1);
++        s_vr_tail++;
++    }
++    return 1;
++}
++
++static void vis_queue(uint32_t at, uint64_t stamp)
++{
++    VisReport *r;
++    int i;
++    if (s_vr_head - s_vr_tail >= VR_MAX)
++        vis_poll(1);
++    r = &s_vr[s_vr_head % VR_MAX];
++    r->at = at;
++    r->stamp = stamp;
++    r->base = s_gpu.zpass_count;
++    r->n = s_vq_n;
++    for (i = 0; i < s_vq_n; i++) {
++        r->ids[i] = s_vq_ids[i];
++        nv2a_gpu_zpass_ref(s_vq_ids[i], 1);
++    }
++    s_vr_head++;
++    s_vr_queued++;
++    if (!vis_poll(0))
++        s_vr_late++;
++}
++
++/* For the thread that walks the pushbuffer, between walks and while it
++ * waits: the title may be spinning on one of these. Asking never sends GPU
++ * work (on Vulkan that is a submit, which ends the pass); the frame's own
++ * submits answer most. A report still out after RECOMP_VIS_FLUSH_US
++ * (default 1000) at these idle points sends the recorded work once. */
++void nv2a_pb_vis_poll(void)
++{
++    static LONGLONG s_limit = -1;
++    LARGE_INTEGER now;
++    if (s_vr_tail == s_vr_head || vis_poll(0))
++        return;
++    QueryPerformanceCounter(&now);
++    if (s_limit < 0) {
++        LARGE_INTEGER f;
++        const char *v = getenv("RECOMP_VIS_FLUSH_US");
++        long us = v && *v ? strtol(v, NULL, 10) : 1000;
++        QueryPerformanceFrequency(&f);
++        s_limit = us > 0 ? f.QuadPart * us / 1000000 : 0;
++    }
++    if (s_vr_wait_tail != s_vr_tail) {
++        s_vr_wait_tail = s_vr_tail;
++        s_vr_wait_since = now.QuadPart;
++        if (s_limit)
++            return;
++    }
++    if (now.QuadPart - s_vr_wait_since < s_limit)
++        return;
++    s_vr_flushes++;
++    s_vr_wait_since = now.QuadPart;
++    vis_poll(2);
++}
++
 +static int gpu_submit(void)
 +{
 +    if (!s_gv_count)
@@ -15145,11 +15504,11 @@ index fa82d87..d9e23ba 100644
 +        nv2a_gpu_zpass_begin();
 +    if (!nv2a_gpu_draw(&s_gstate, s_gv, s_gv_count)) {
 +        if (s_gpu.zpass_enable)
-+            s_gpu.zpass_count += (uint32_t)nv2a_gpu_zpass_end();
++            vis_counted_end();                    /* [vq1] */
 +        return 0;
 +    }
 +    if (s_gpu.zpass_enable) {
-+        s_gpu.zpass_count += (uint32_t)nv2a_gpu_zpass_end();
++        vis_counted_end();                        /* [vq1] */
 +        s_gpu_stat.zpass_batches++;
 +    }
 +    s_gpu_pending = 1;
@@ -15814,6 +16173,17 @@ index fa82d87..d9e23ba 100644
 +        s_swap_by_d3d = 0;
 +    }
 +}
++
++/* [vq1] One pass of a flip wait: answer visibility reports first, and with
++ * any still out, only yield -- the title is probably spinning on one. */
++static void gpu_wait_tick(void)
++{
++    nv2a_pb_vis_poll();
++    if (s_vr_tail != s_vr_head)
++        SwitchToThread();
++    else
++        xbox_Nv2aGpuEventWait(2);
++}
  
 -    switch (s_gpu.prim) {
 -    case NV_PRIM_TRIANGLES:
@@ -15862,14 +16232,14 @@ index fa82d87..d9e23ba 100644
 -        for (i = 0; i + 3 < n; i += 4) {
 -            raster_xf_clipped(&s_xf[i], &s_xf[i+1], &s_xf[i+2]);
 -            raster_xf_clipped(&s_xf[i], &s_xf[i+2], &s_xf[i+3]);
-+        xbox_Nv2aGpuEventWait(2);
++        gpu_wait_tick();                      /* [vq1] */
 +        xbox_Nv2aAckKick();                   /* see xbox_Nv2aAckKick */
 +        QueryPerformanceCounter(&now);
 +    }
 +    if (s_swap_interval == 0) {
 +        while (xbox_VblankCount() == s_vbl_at_flip
 +                && now.QuadPart - t0.QuadPart < freq.QuadPart / 10) {
-+            xbox_Nv2aGpuEventWait(2);
++            gpu_wait_tick();                  /* [vq1] */
 +            xbox_Nv2aAckKick();
 +            QueryPerformanceCounter(&now);
          }
@@ -15991,8 +16361,11 @@ index fa82d87..d9e23ba 100644
 +            (unsigned long long)s_gpu_stat.clears,
 +            (unsigned long long)s_gpu_stat.clear_fallbacks,
 +            (unsigned long long)s_gpu_stat.flushes);
-+    fprintf(stderr, "[GPU-D3D11] visibility tests: %llu counted GPU batches, %u reports\n",
-+            (unsigned long long)s_gpu_stat.zpass_batches, s_gpu.reports);
++    fprintf(stderr, "[GPU-D3D11] visibility tests: %llu counted GPU batches, %u reports"
++            " (%llu waited for their queries, %llu not ready at once, %llu sends)\n",
++            (unsigned long long)s_gpu_stat.zpass_batches, s_gpu.reports,
++            (unsigned long long)s_vr_queued, (unsigned long long)s_vr_late,
++            (unsigned long long)s_vr_flushes);
 +    {
 +        static unsigned reports;                  /* the long form, now and then */
 +        static int every = -1;            /* RECOMP_GPU_REPORT_EVERY=n */
@@ -16010,7 +16383,7 @@ index fa82d87..d9e23ba 100644
  
  static void raster_batch(void)
  {
-@@ -3761,14 +5527,120 @@ static void raster_batch(void)
+@@ -3761,14 +5674,120 @@ static void raster_batch(void)
      uint32_t before = s_gpu.tris_drawn;
      int textured = 0;
  
@@ -16136,7 +16509,7 @@ index fa82d87..d9e23ba 100644
          return;
      }
  
-@@ -3787,6 +5659,7 @@ static void raster_batch(void)
+@@ -3787,6 +5806,7 @@ static void raster_batch(void)
          }
      }
  
@@ -16144,7 +16517,7 @@ index fa82d87..d9e23ba 100644
      switch (s_gpu.prim) {
      case NV_PRIM_TRIANGLES:
          for (i = 0; i + 2 < s_gpu.idx_count; i += 3)
-@@ -3794,14 +5667,9 @@ static void raster_batch(void)
+@@ -3794,14 +5814,9 @@ static void raster_batch(void)
                             vertex_color(s_gpu.idx[i]));
          break;
      case NV_PRIM_TRIANGLE_STRIP:
@@ -16162,7 +16535,7 @@ index fa82d87..d9e23ba 100644
          break;
      case NV_PRIM_TRIANGLE_FAN:
      case NV_PRIM_POLYGON:
-@@ -3831,8 +5699,24 @@ static void raster_batch(void)
+@@ -3831,8 +5846,24 @@ static void raster_batch(void)
                             vertex_color(s_gpu.idx[i]));
          }
          break;
@@ -16188,7 +16561,7 @@ index fa82d87..d9e23ba 100644
      }
      if (backend_draws())
          backend_flush(textured);
-@@ -3880,32 +5764,36 @@ static void frame_trace_flip(void)
+@@ -3880,32 +5911,36 @@ static void frame_trace_flip(void)
              s_ftrace = 0;
          return;
      }
@@ -16236,7 +16609,7 @@ index fa82d87..d9e23ba 100644
  static void draw_primitive(void)
  {
      float v[4];
-@@ -3952,6 +5840,36 @@ static void draw_primitive(void)
+@@ -3952,6 +5987,36 @@ static void draw_primitive(void)
                      s_gpu.depth_test, s_gpu.depth_func, s_gpu.depth_mask,
                      s_gpu.tris_drawn - t0,
                      (unsigned long long)(s_gpu.pixels - p0));
@@ -16273,7 +16646,7 @@ index fa82d87..d9e23ba 100644
              if ((s_gpu.xf_mode & 3) == 2 && s_xf)
                  fprintf(stderr, "[FTRACE]     v0 %g %g %g %g  v1 %g %g  v2 %g %g%c",
                          s_xf[0].pos[0], s_xf[0].pos[1], s_xf[0].pos[2],
-@@ -3986,7 +5904,9 @@ static void draw_primitive(void)
+@@ -3986,7 +6051,9 @@ static void draw_primitive(void)
          }
      }
  
@@ -16284,7 +16657,7 @@ index fa82d87..d9e23ba 100644
          static int shown;
          if (shown++ < 6) {
              fprintf(stderr, "  [GPU] prim %u, %u indices, pos attr:"
-@@ -4296,6 +6216,65 @@ static int imm_vertex_method(uint32_t method, uint32_t param)
+@@ -4296,6 +6363,65 @@ static int imm_vertex_method(uint32_t method, uint32_t param)
      }
      return 0;
  }
@@ -16350,7 +16723,7 @@ index fa82d87..d9e23ba 100644
  /* The texture stage registers, all four stages. Stage i's registers are
   * 0x1B00 + 0x40*i onwards; only stage 0 used to be decoded, which was
   * enough for menus drawn one texture at a time and not for a 3D frame that
-@@ -4315,7 +6294,6 @@ static void tex_stage_method(uint32_t method, uint32_t param)
+@@ -4315,7 +6441,6 @@ static void tex_stage_method(uint32_t method, uint32_t param)
      case NV097_SET_TEXTURE_FORMAT:
          t->color = (param >> 8) & 0xFF;
          t->cube = (param >> 2) & 1;
@@ -16358,7 +16731,7 @@ index fa82d87..d9e23ba 100644
          t->levels = (param >> 16) & 0xF;
          /* A swizzled texture carries its own dimensions here, as log2 in
           * BASE_SIZE_U/V. It has to: IMAGE_RECT describes a linear image, and
-@@ -4324,14 +6302,16 @@ static void tex_stage_method(uint32_t method, uint32_t param)
+@@ -4324,14 +6449,16 @@ static void tex_stage_method(uint32_t method, uint32_t param)
              t->width  = 1u << ((param >> 20) & 0xF);
              t->height = 1u << ((param >> 24) & 0xF);
          }
@@ -16377,7 +16750,7 @@ index fa82d87..d9e23ba 100644
          t->addr_u =  param        & 0xF;
          t->addr_v = (param >>  8) & 0xF;
          break;
-@@ -4345,176 +6325,20 @@ static void tex_stage_method(uint32_t method, uint32_t param)
+@@ -4345,176 +6472,27 @@ static void tex_stage_method(uint32_t method, uint32_t param)
      case 0x1B14:                                  /* SET_TEXTURE_FILTER */
          t->filter = param;
          break;
@@ -16550,7 +16923,13 @@ index fa82d87..d9e23ba 100644
 -    }
 -    return 1;
 -}
--
++#ifndef _WIN32
++/* [vq1] No GPU back end here: the rasterizer's counts are known at once. */
++enum { s_vq_n = 0 };
++static void vis_clear(void) {}
++static void vis_queue(uint32_t at, uint64_t stamp) { (void)at; (void)stamp; }
++#endif
+ 
  void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
  {
 +    static int inited;
@@ -16558,7 +16937,7 @@ index fa82d87..d9e23ba 100644
      /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer already names the
       * semaphore word; SET_SEMAPHORE_OFFSET is not added (in X-Men Legends it
       * held 0xFF000000 at times, which put the write outside guest memory). */
-@@ -4523,8 +6347,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4523,8 +6501,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          *(volatile uint32_t *)(mem + s_sem_va) = param;
          return;
      }
@@ -16569,7 +16948,7 @@ index fa82d87..d9e23ba 100644
          s_gpu.aa_sx = s_gpu.aa_sy = 1.0f;
          /* Stencil state as the hardware resets it: GL_ALWAYS, masks 0xFF,
           * GL_KEEP, until the title says otherwise. */
-@@ -4544,8 +6368,12 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4544,8 +6522,12 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          s_reg[(method & 0x1FFCu) / 4] = param;
      /* Bring-up: the first parameters each surface method carries. A wrong
       * pitch or clip is indistinguishable from a method never arriving unless
@@ -16584,7 +16963,7 @@ index fa82d87..d9e23ba 100644
          static int shown[8];
          int slot = -1;
          switch (method) {
-@@ -4563,6 +6391,15 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4563,6 +6545,15 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                      subch, method, param);
      }
  
@@ -16600,7 +16979,7 @@ index fa82d87..d9e23ba 100644
      if (s_ftrace == 2) {
          /* RECOMP_FRAME_TRACE_METHODS: every method of the traced frame,
           * less the bulk (vertex data, program and constant uploads). */
-@@ -4619,6 +6456,17 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4619,6 +6610,17 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          *r = param;
          return;
      }
@@ -16618,7 +16997,7 @@ index fa82d87..d9e23ba 100644
      if (subch != 0) {                      /* 3D class lives on subchannel 0 */
          note_unhandled(method, param);
          return;
-@@ -4635,14 +6483,27 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4635,14 +6637,27 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
      case NV097_SET_SURFACE_FORMAT:
          s_gpu.format = param;
          surface_apply_clip();
@@ -16654,7 +17033,7 @@ index fa82d87..d9e23ba 100644
          break;
      case NV097_SET_SURFACE_PITCH:
          s_gpu.pitch = param & 0xFFFF;      /* colour pitch; zeta is the top half */
-@@ -4654,6 +6515,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4654,6 +6669,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          break;
      case NV097_SET_COLOR_CLEAR_VALUE:
          s_gpu.clear_color = param;
@@ -16662,10 +17041,21 @@ index fa82d87..d9e23ba 100644
          break;
      case NV097_SET_BLEND_ENABLE:
          s_gpu.blend_enable = param;
-@@ -4703,9 +6565,31 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4688,6 +6704,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+     case 0x09C4: memcpy(&s_gpu.fog_param[1], &param, 4); break;
+     case 0x17C8:                                  /* CLEAR_REPORT_VALUE */
+         s_gpu.zpass_count = 0;
++        vis_clear();                              /* [vq1] */
+         break;
+     case 0x17CC:                                  /* SET_ZPASS_PIXEL_COUNT_ENABLE */
+         s_gpu.zpass_enable = param;
+@@ -4703,9 +6720,38 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
          uint32_t at = dma_resolve(param & 0x00FFFFFFu);
          uint64_t stamp = (uint64_t)s_gpu.reports++ * 1000u;
+-        memcpy(mem + at, &stamp, 8);
+-        memcpy(mem + at + 8, &s_gpu.zpass_count, 4);
+-        memset(mem + at + 12, 0, 4);
 +        {                                                  /* [vt1] */
 +            /* RECOMP_VIS_FORCE=1 answers every visibility test "fully
 +             * visible", an A/B for Deathrow's light glows (missing on the
@@ -16677,24 +17067,31 @@ index fa82d87..d9e23ba 100644
 +            if (force < 0)
 +                force = getenv("RECOMP_VIS_FORCE") != NULL;
 +            if (s_gpu.reports <= 64 || !(s_gpu.reports % 2000))
-+                fprintf(stderr, "[VIS] report %u: count %u (gpu batches since last %u)%s\n",
++                fprintf(stderr, "[VIS] report %u: count %u%s (gpu batches since last %u)%s\n",
 +                        s_gpu.reports, s_gpu.zpass_count,
++                        s_vq_n && !force ? " + queries pending" : "",
 +                        (uint32_t)(s_gpu_stat.zpass_batches - gpu_batches_seen),
 +                        force ? " -> forced visible" : "");
 +            gpu_batches_seen = (uint32_t)s_gpu_stat.zpass_batches;
-+            if (force)
++            if (force) {
 +                s_gpu.zpass_count = 100000u;
++                vis_clear();
++            }
 +        }
-         memcpy(mem + at, &stamp, 8);
-         memcpy(mem + at + 8, &s_gpu.zpass_count, 4);
-         memset(mem + at + 12, 0, 4);
++        /* [vq1] With the counted batches' queries still out, the report
++         * waits for them (vis_poll); D3D says "incomplete" meanwhile. */
++        if (s_vq_n)
++            vis_queue(at, stamp);
++        else
++            vis_write(at, stamp, s_gpu.zpass_count);
++        (void)mem;
 +#ifdef _WIN32
 +        tp2_note(TP2_REPORT);                              /* [tp2] */
 +#endif
          break;
      }
      case NV097_SET_BLEND_COLOR:
-@@ -4722,7 +6606,36 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4722,7 +6768,36 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
              fprintf(stderr, "[FTRACE] clear %X surf %08X %ux%u colour %08X%c",
                      param, s_gpu.color_offset, s_gpu.clip_w, s_gpu.clip_h,
                      s_gpu.clear_color, 10);
@@ -16731,7 +17128,7 @@ index fa82d87..d9e23ba 100644
          if (param & 0x01)                         /* Z */
              zbuf_clear();
          break;
-@@ -4737,6 +6650,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4737,6 +6812,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
              /* Three ways a batch can have arrived, and only one is in use at
               * a time: vertices completed by SET_VERTEX4F, a payload written
               * with INLINE_ARRAY, or indices into the title's own arrays. */
@@ -16739,7 +17136,7 @@ index fa82d87..d9e23ba 100644
              if (s_gpu.imm_count)
                  draw_immediate();
              else if (s_gpu.inline_count)
-@@ -4778,6 +6692,11 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4778,6 +6854,11 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
  
      case NV097_ARRAY_ELEMENT16:
          /* Two 16-bit indices per parameter word. */
@@ -16751,7 +17148,7 @@ index fa82d87..d9e23ba 100644
          if (s_gpu.prim && s_gpu.idx_count + 2 <= NV_MAX_INDICES) {
              s_gpu.idx[s_gpu.idx_count++] = (uint16_t)(param & 0xFFFF);
              s_gpu.idx[s_gpu.idx_count++] = (uint16_t)(param >> 16);
-@@ -4788,25 +6707,6 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4788,25 +6869,6 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          if (s_gpu.prim && s_gpu.idx_count < NV_MAX_INDICES)
              s_gpu.idx[s_gpu.idx_count++] = param;
          break;
@@ -16777,7 +17174,7 @@ index fa82d87..d9e23ba 100644
  
      case NV097_SET_FLIP_READ:
          if (s_ftrace == 2)
-@@ -4829,31 +6729,43 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4829,31 +6891,43 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                           ? (s_gpu.flip_write + 1) % s_gpu.flip_modulo
                           : s_gpu.flip_write + 1;
          s_gpu.flips++;
@@ -16837,7 +17234,7 @@ index fa82d87..d9e23ba 100644
          /* Hand the window a copy of the frame just finished.
           *
           * The buffer the title has finished is the one the last batch drew
-@@ -4875,6 +6787,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4875,6 +6949,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
              uint32_t pitch = s_gpu.drawn_offset ? s_gpu.drawn_pitch
                                                  : s_gpu.pitch;
              if (done) {
@@ -16846,7 +17243,7 @@ index fa82d87..d9e23ba 100644
                  xbox_FramebufferWindowSet(dma_resolve(done), pitch);
                  xbox_FramebufferWindowSetAA(s_gpu.aa_sy > 1.5f ? 2 : 1);
                  xbox_FramebufferWindowPresent(dma_resolve(done), pitch);
-@@ -4904,8 +6818,11 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4904,8 +6980,11 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          s_gpu.drawn_stale = 1;
          if (s_backend && s_backend->flip)
              s_backend->flip();
@@ -16859,7 +17256,7 @@ index fa82d87..d9e23ba 100644
              static unsigned n;
              if (n++ < 8) {
                  fprintf(stderr, "  [GPU] flip %u: read=%u write=%u\n",
-@@ -4913,21 +6830,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4913,21 +6992,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                  fflush(stderr);
              }
          }
@@ -16882,7 +17279,7 @@ index fa82d87..d9e23ba 100644
  
      /* Vertex programs and their constants: forwarded as they arrive. */
      case 0x1E94:                                  /* TRANSFORM_EXECUTION_MODE */
-@@ -4961,15 +6865,10 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4961,15 +7027,10 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
      case 0x0354: s_gpu.depth_func = param; break; /* DEPTH_FUNC */
      case 0x035C: s_gpu.depth_mask = param; break; /* DEPTH_MASK */
      case 0x0214: s_gpu.zeta_offset = param; break;/* SURFACE_ZETA_OFFSET */
@@ -16900,7 +17297,7 @@ index fa82d87..d9e23ba 100644
  
      default:
          if (method >= 0x0260 && method < 0x0280) {         /* ALPHA_ICW(i) */
-@@ -5001,25 +6900,60 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -5001,25 +7062,60 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
           * them -- so they are constants that happen to arrive by method.
           * Dropped, every vertex program put its whole batch at the origin:
           * no 3D anywhere, and a black car on the garage screen. */
@@ -16974,7 +17371,7 @@ index fa82d87..d9e23ba 100644
              break;
          }
          if (method >= 0x0B00 && method < 0x0B80) {    /* TRANSFORM_PROGRAM(i) */
-@@ -5236,7 +7170,7 @@ void nv2a_pb_exec_report(void)
+@@ -5236,7 +7332,7 @@ void nv2a_pb_exec_report(void)
          last_flips = s_gpu.flips;
          last_ms = now;
      }
@@ -16983,7 +17380,7 @@ index fa82d87..d9e23ba 100644
      fprintf(stderr, "[GPU] surface 0x%08X pitch %u clip %ux%u+%u+%u"
                      " clears %u | %u unhandled methods (%d distinct)\n",
              s_gpu.color_offset, s_gpu.pitch, s_gpu.clip_w, s_gpu.clip_h,
-@@ -5352,3 +7286,42 @@ void nv2a_pb_exec_report(void)
+@@ -5352,3 +7448,42 @@ void nv2a_pb_exec_report(void)
          s_unhandled_slot[(s_unhandled[i].method & 0x1FFC) / 4] = (uint16_t)(i + 1);
      fflush(stderr);
  }
@@ -18755,10 +19152,10 @@ index 0000000..30ddbb6
 +#include "../nv2a_gpu_d3d11.cpp"
 diff --git a/src/kernel/vk/nv2a_gpu_dispatch.cpp b/src/kernel/vk/nv2a_gpu_dispatch.cpp
 new file mode 100644
-index 0000000..43979ed
+index 0000000..b2866c7
 --- /dev/null
 +++ b/src/kernel/vk/nv2a_gpu_dispatch.cpp
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,78 @@
 +/*
 + * nv2a_gpu_dispatch.cpp - picks the NV2A GPU back end.
 + *
@@ -18786,6 +19183,10 @@ index 0000000..43979ed
 +extern "C" void prefix##report(void); \
 +extern "C" void prefix##zpass_begin(void); \
 +extern "C" uint64_t prefix##zpass_end(void); \
++extern "C" int prefix##zpass_async(void); \
++extern "C" int prefix##zpass_end_async(uint64_t *); \
++extern "C" int prefix##zpass_peek(int, uint64_t *, int); \
++extern "C" void prefix##zpass_ref(int, int); \
 +extern "C" int prefix##draw(const Nv2aGpuDraw *, Nv2aGpuVertex *, uint32_t); \
 +extern "C" int prefix##clear(const Nv2aGpuDraw *, uint32_t, uint32_t, uint32_t); \
 +extern "C" int prefix##execute_state(const uint32_t[136][4], const uint32_t[136], uint32_t, \
@@ -18824,6 +19225,10 @@ index 0000000..43979ed
 +extern "C" void nv2a_gpu_report(void) { PICK(report); }
 +extern "C" void nv2a_gpu_zpass_begin(void) { PICK(zpass_begin); }
 +extern "C" uint64_t nv2a_gpu_zpass_end(void) { return PICK(zpass_end); }
++extern "C" int nv2a_gpu_zpass_async(void) { return PICK(zpass_async); }
++extern "C" int nv2a_gpu_zpass_end_async(uint64_t *now) { return PICK(zpass_end_async, now); }
++extern "C" int nv2a_gpu_zpass_peek(int id, uint64_t *samples, int wait) { return PICK(zpass_peek, id, samples, wait); }
++extern "C" void nv2a_gpu_zpass_ref(int id, int delta) { PICK(zpass_ref, id, delta); }
 +extern "C" int nv2a_gpu_draw(const Nv2aGpuDraw *s, Nv2aGpuVertex *v, uint32_t n) { return PICK(draw, s, v, n); }
 +extern "C" int nv2a_gpu_clear(const Nv2aGpuDraw *s, uint32_t f, uint32_t c, uint32_t d) { return PICK(clear, s, f, c, d); }
 +extern "C" int nv2a_gpu_execute_state(const uint32_t program[136][4], const uint32_t valid[136], uint32_t start,
@@ -18831,10 +19236,10 @@ index 0000000..43979ed
 +{ return PICK(execute_state, program, valid, start, attributes, constants); }
 diff --git a/src/kernel/vk/nv2a_gpu_rename.h b/src/kernel/vk/nv2a_gpu_rename.h
 new file mode 100644
-index 0000000..346a6a2
+index 0000000..0250a27
 --- /dev/null
 +++ b/src/kernel/vk/nv2a_gpu_rename.h
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,32 @@
 +/*
 + * nv2a_gpu_rename.h - gives one build of nv2a_gpu_d3d11.cpp its own names.
 + *
@@ -18859,6 +19264,10 @@ index 0000000..346a6a2
 +#define nv2a_gpu_report           NV2A_GPU_PREFIX(report)
 +#define nv2a_gpu_zpass_begin      NV2A_GPU_PREFIX(zpass_begin)
 +#define nv2a_gpu_zpass_end        NV2A_GPU_PREFIX(zpass_end)
++#define nv2a_gpu_zpass_async      NV2A_GPU_PREFIX(zpass_async)
++#define nv2a_gpu_zpass_end_async  NV2A_GPU_PREFIX(zpass_end_async)
++#define nv2a_gpu_zpass_peek       NV2A_GPU_PREFIX(zpass_peek)
++#define nv2a_gpu_zpass_ref        NV2A_GPU_PREFIX(zpass_ref)
 +#define nv2a_gpu_draw             NV2A_GPU_PREFIX(draw)
 +#define nv2a_gpu_clear            NV2A_GPU_PREFIX(clear)
 +#define nv2a_gpu_execute_state    NV2A_GPU_PREFIX(execute_state)
@@ -18925,10 +19334,10 @@ index 0000000..96cff86
 +}
 diff --git a/src/kernel/vk/nv2a_vk_d3d11.cpp b/src/kernel/vk/nv2a_vk_d3d11.cpp
 new file mode 100644
-index 0000000..599c5a6
+index 0000000..13510df
 --- /dev/null
 +++ b/src/kernel/vk/nv2a_vk_d3d11.cpp
-@@ -0,0 +1,2273 @@
+@@ -0,0 +1,2298 @@
 +/*
 + * nv2a_vk_d3d11.cpp - the Direct3D 11 subset of nv2a_vk_d3d11.h on Vulkan.
 + *
@@ -19038,9 +19447,11 @@ index 0000000..599c5a6
 +    /* queries */
 +    D3D11_QUERY query = D3D11_QUERY_EVENT;
 +    uint64_t serial = 0;
-+    bool active = false, ended = false;
++    bool active = false, ended = false, open = false;
 +    std::vector<uint32_t> slots;
 +};
++
++enum { OCCLUSION_SLOTS = 4096 };
 +
 +/* ---- device state ---------------------------------------------------------- */
 +static struct {
@@ -19783,9 +20194,9 @@ index 0000000..599c5a6
 +        VKD_LOG("pipeline cache: %zu KiB from disk\n", saved.size() >> 10);
 +    }
 +    VkQueryPoolCreateInfo qci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-+    qci.queryType = VK_QUERY_TYPE_OCCLUSION; qci.queryCount = 256;
++    qci.queryType = VK_QUERY_TYPE_OCCLUSION; qci.queryCount = OCCLUSION_SLOTS;
 +    vkCreateQueryPool(G.device, &qci, nullptr, &G.occlusion);
-+    vkResetQueryPool(G.device, G.occlusion, 0, 256);
++    vkResetQueryPool(G.device, G.occlusion, 0, OCCLUSION_SLOTS);
 +
 +    begin_commands();
 +    /* Something valid for every descriptor a draw does not set. */
@@ -19892,18 +20303,34 @@ index 0000000..599c5a6
 +static std::unordered_map<PipelineKey, VkPipeline, PipelineHash> s_pipelines;
 +static uint64_t s_pipeline_count;
 +
-+/* Occlusion queries span render passes: one slot per pass the query covers. */
++/* Occlusion queries span render passes: one slot per pass the query covers.
++ * Famous Biker 2 runs hundreds of visibility tests a frame and reads them
++ * frames later, so the ring is large, and a slot is reset on the host only
++ * once the GPU has finished the work that last used it. The validation
++ * layer still reports VUID-vkResetQueryPool-firstQuery-02741 for slots never
++ * used yet: it counts the whole pool as in use, the spec only the range. */
 +static ID3D11Query *s_zpass;
++static uint64_t s_slot_serial[OCCLUSION_SLOTS];
 +
 +static void zpass_slot_begin()
 +{
 +    if (!s_zpass || !s_zpass->impl->active) return;
-+    uint32_t slot = G.occlusion_next++ % 256;
++    uint32_t slot = G.occlusion_next++ % OCCLUSION_SLOTS;
++    uint64_t last = s_slot_serial[slot];
++    if (last >= recording()) return;      /* the ring wrapped inside one batch: skip this pass */
++    if (last > G.completed && last > poll_completed()) wait_for(last);
++    s_slot_serial[slot] = recording();
 +    vkResetQueryPool(G.device, G.occlusion, slot, 1);
 +    vkCmdBeginQuery(G.cmd, G.occlusion, slot, VK_QUERY_CONTROL_PRECISE_BIT);
 +    s_zpass->impl->slots.push_back(slot);
++    s_zpass->impl->open = true;
 +}
-+static void zpass_slot_end() { if (s_zpass && s_zpass->impl->active) vkCmdEndQuery(G.cmd, G.occlusion, s_zpass->impl->slots.back()); }
++static void zpass_slot_end()
++{
++    if (s_zpass && s_zpass->impl->active && s_zpass->impl->open)
++        vkCmdEndQuery(G.cmd, G.occlusion, s_zpass->impl->slots.back());
++    if (s_zpass) s_zpass->impl->open = false;
++}
 +
 +static void end_pass()
 +{
@@ -20636,7 +21063,7 @@ index 0000000..599c5a6
 +{
 +    VkdImpl *q = query->impl;
 +    if (q->query != D3D11_QUERY_OCCLUSION) return;
-+    q->slots.clear(); q->active = true; q->ended = false;
++    q->slots.clear(); q->active = true; q->ended = false; q->open = false;
 +    s_zpass = (ID3D11Query *)query;
 +    if (S.pass) zpass_slot_begin();
 +}
@@ -20645,15 +21072,15 @@ index 0000000..599c5a6
 +{
 +    VkdImpl *q = query->impl;
 +    if (q->query == D3D11_QUERY_OCCLUSION) {
-+        if (S.pass && q->active) vkCmdEndQuery(G.cmd, G.occlusion, q->slots.back());
-+        q->active = false; q->ended = true;
++        if (S.pass && q->active && q->open) vkCmdEndQuery(G.cmd, G.occlusion, q->slots.back());
++        q->active = false; q->ended = true; q->open = false;
 +        if (s_zpass == query) s_zpass = nullptr;
 +    }
 +    q->serial = recording();
 +    G.cmd_used = true;
 +}
 +
-+HRESULT ID3D11DeviceContext::GetData(ID3D11Asynchronous *query, void *data, UINT size, UINT)
++HRESULT ID3D11DeviceContext::GetData(ID3D11Asynchronous *query, void *data, UINT size, UINT flags)
 +{
 +    VkdImpl *q = query->impl;
 +    switch (q->query) {
@@ -20667,7 +21094,14 @@ index 0000000..599c5a6
 +        return S_OK;
 +    default: break;
 +    }
-+    if (q->serial >= recording()) submit();     /* never leave a poll waiting on unsubmitted work */
++    if (q->serial >= recording()) {
++        /* An occlusion query asked with DONOTFLUSH stays in the recorded
++         * work, as on a D3D11 driver: the caller sends it when it needs it
++         * (a submit ends the pass). Anything else is sent, so a spin on an
++         * event never waits on work nobody submits. */
++        if (q->query == D3D11_QUERY_OCCLUSION && (flags & D3D11_ASYNC_GETDATA_DONOTFLUSH)) return S_FALSE;
++        submit();
++    }
 +    if (poll_completed() < q->serial) return S_FALSE;
 +    if (q->query == D3D11_QUERY_OCCLUSION && data && size >= 8) {
 +        uint64_t total = 0;
@@ -22507,7 +22941,7 @@ index 0000000..635ef6d
 +#endif /* XR_VK_DYNAMIC */
 +#endif /* RECOMP_VK_DYN_H */
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
-index 36739a1..52ee9cf 100644
+index 36739a1..a848a2d 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
 @@ -74,6 +74,17 @@ static HANDLE g_mapping_handle = NULL;
@@ -22962,7 +23396,7 @@ index 36739a1..52ee9cf 100644
          for (size_t i = 0; i < sizeof(NV2A_IDLE) / sizeof(NV2A_IDLE[0]); i++) {
              volatile uint32_t *r =
                  (volatile uint32_t *)((char *)regs + NV2A_IDLE[i].offset);
-@@ -1762,7 +1867,14 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1762,12 +1867,27 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
           *
           * The advance now happens after the scan, further down, which is
           * also the only ordering that gives the title real back-pressure. */
@@ -22978,7 +23412,20 @@ index 36739a1..52ee9cf 100644
          dsp_ack_tick();
          poke_tick();
          counter_mirrors_tick();
-@@ -1790,8 +1902,9 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+         frame_counters_tick();
+         framebuffer_probe_tick();
++#ifdef _WIN32
++        {   /* [vq1] visibility reports waiting on GPU queries: a title is
++             * likely spinning on one while nothing new is submitted. Same
++             * thread as the walk, which owns the D3D11 context. */
++            extern void nv2a_pb_vis_poll(void);
++            nv2a_pb_vis_poll();
++        }
++#endif
+ 
+         /* Which framebuffer the display would be scanning out.
+          *
+@@ -1790,8 +1910,9 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
              static uint32_t get_written = 0xFFFFFFFFu;  /* GET as we last left it */
              DWORD now_ms = GetTickCount();
              uint32_t put = *(volatile uint32_t *)((char *)regs + NV2A_USER_DMA_PUT);
@@ -22990,7 +23437,7 @@ index 36739a1..52ee9cf 100644
                  /* Survey the segment the title just submitted, once. */
                  {
                      extern void nv2a_pb_scan(uint32_t);
-@@ -1836,19 +1949,55 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1836,19 +1957,55 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
                           * wrap, not a rewind: the scan follows the JUMP the
                           * title left at the wrap. Without one, the ring is
                           * taken to start at the lowest PUT seen. */
@@ -23055,7 +23502,7 @@ index 36739a1..52ee9cf 100644
                          }
                      }
                      /* Periodic, because what the title submits at init is not
-@@ -1878,6 +2027,8 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1878,6 +2035,8 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
                      get_written = put;
                  }
                  last_put = put; last_put_ms = now_ms;
@@ -23064,7 +23511,7 @@ index 36739a1..52ee9cf 100644
                  /* GET as well as PUT. A title that stops submitting has either
                   * finished or is spinning on the GPU catching up, and only GET
                   * tells those apart -- D3D waits for GET to reach PUT before it
-@@ -1887,7 +2038,11 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1887,7 +2046,11 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
                   * in its device struct rather than assuming 0xFD800000, and
                   * mirroring the wrong block leaves it spinning on a GET that
                   * never moves. */
@@ -23077,7 +23524,7 @@ index 36739a1..52ee9cf 100644
                      uint32_t g = *(volatile uint32_t *)
                                   ((char *)regs + NV2A_USER_DMA_GET);
                      fprintf(stderr, "  [NV2A] DMA_PUT = 0x%08X  DMA_GET = "
-@@ -1924,6 +2079,8 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1924,6 +2087,8 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
          *(volatile uint32_t *)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_TICK_COUNT)
                                 + g_memory_offset) = GetTickCount();
  
@@ -23086,7 +23533,7 @@ index 36739a1..52ee9cf 100644
          Sleep(0);  /* yield; the waiter is spinning on another core */
      }
      return 0;
-@@ -2003,6 +2160,17 @@ extern volatile uint32_t g_icall_trace_idx;
+@@ -2003,6 +2168,17 @@ extern volatile uint32_t g_icall_trace_idx;
  void recomp_abi_violation_log(uint32_t va, uint32_t ebx0, uint32_t esi0,
                                uint32_t edi0, uint32_t esp0)
  {
@@ -23104,7 +23551,7 @@ index 36739a1..52ee9cf 100644
      enum { SLOTS = 32 };
      static uint32_t seen[SLOTS];
      static uint64_t hits[SLOTS];
-@@ -2073,13 +2241,19 @@ extern RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_ebx, g_esi, g_edi;
+@@ -2073,13 +2249,19 @@ extern RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_ebx, g_esi, g_edi;
   * guest-only longjmp is not enough; in short, the recompiled frames are C
   * frames and something has to unwind them.
   *
@@ -23127,7 +23574,7 @@ index 36739a1..52ee9cf 100644
      jmp_buf  native;
  } recomp_jmp_slot;
  
-@@ -2088,24 +2262,32 @@ static RECOMP_TLS int             s_jmp_used;
+@@ -2088,24 +2270,32 @@ static RECOMP_TLS int             s_jmp_used;
  
  jmp_buf *recomp_setjmp_slot(uint32_t buf_va)
  {
@@ -23166,7 +23613,7 @@ index 36739a1..52ee9cf 100644
              continue;
  
          /* The callee-saved registers and the stack, exactly as the CRT's
-@@ -2718,6 +2900,17 @@ static DWORD WINAPI xbox_watchdog_thread(LPVOID unused)
+@@ -2718,6 +2908,17 @@ static DWORD WINAPI xbox_watchdog_thread(LPVOID unused)
                  WD_NV2A(NV2A_PFIFO_DMA_PUT), WD_NV2A(NV2A_PFIFO_DMA_GET),
                  WD_NV2A(NV2A_PFIFO_REF), WD_NV2A(NV2A_PFIFO_DMA_SUBROUTINE));
  #undef WD_NV2A
@@ -23184,7 +23631,7 @@ index 36739a1..52ee9cf 100644
      }
  
      for (i = 0; i < 400 && esp; i++) {
-@@ -2745,11 +2938,15 @@ static DWORD WINAPI xbox_watchdog_thread(LPVOID unused)
+@@ -2745,11 +2946,15 @@ static DWORD WINAPI xbox_watchdog_thread(LPVOID unused)
      return 0;
  }
  
@@ -23200,7 +23647,7 @@ index 36739a1..52ee9cf 100644
      if (!secs || !*secs)
          return;
      s_watchdog_secs = (unsigned)atoi(secs);
-@@ -2768,6 +2965,166 @@ void xbox_WatchdogStart(void)
+@@ -2768,6 +2973,166 @@ void xbox_WatchdogStart(void)
          CloseHandle(h);
  }
  
@@ -23367,7 +23814,7 @@ index 36739a1..52ee9cf 100644
  /* SSE. 128 bits of architectural state, per-thread like the rest. */
  RECOMP_TLS RecompMmx g_mm0, g_mm1, g_mm2, g_mm3;
  RECOMP_TLS RecompMmx g_mm4, g_mm5, g_mm6, g_mm7;
-@@ -3503,7 +3860,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -3503,7 +3868,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
          g_nv2a_memory = layout_commit_at((LPVOID)nv2a_native, XBOX_NV2A_SIZE);
          /* The pushbuffer survey rides on the same poll, so either
           * variable arms it. */
@@ -23376,7 +23823,7 @@ index 36739a1..52ee9cf 100644
          s_nv2a_trace = getenv("RECOMP_NV2A_TRACE") != NULL
                      || getenv("RECOMP_PB_SCAN") != NULL
                      || getenv("RECOMP_PB_EXEC") != NULL;
-@@ -3775,6 +4132,45 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -3775,6 +4140,45 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
                  (int)((mirrors_ok + 1) * g_memory_size / (1024 * 1024)));
      }
  
@@ -23422,7 +23869,7 @@ index 36739a1..52ee9cf 100644
      /* Guest address space above the mirrors, for titles that ask for a specific
       * high address. RECOMP_EXT_VMA; a no-op without it. Straight after the
       * mirrors, while a fixed host address is still likely to be free. */
-@@ -3960,6 +4356,11 @@ void xbox_MemoryLayoutShutdown(void)
+@@ -3960,6 +4364,11 @@ void xbox_MemoryLayoutShutdown(void)
       * tiled alias, and every one of those comes back as "failed" while init
       * still returns TRUE because they are best-effort. The result is a layout
       * that looks initialised and has no device apertures at all. */
@@ -23434,7 +23881,7 @@ index 36739a1..52ee9cf 100644
      if (g_tiled_view) {
          UnmapViewOfFile(g_tiled_view);
          g_tiled_view = NULL;
-@@ -4115,7 +4516,7 @@ int xbox_HeapReclaimEnabled(void)
+@@ -4115,7 +4524,7 @@ int xbox_HeapReclaimEnabled(void)
  {
      static int on = -1;
      if (on < 0)
@@ -23443,7 +23890,7 @@ index 36739a1..52ee9cf 100644
      return on;
  }
  
-@@ -4442,6 +4843,130 @@ static void contig_take(uint32_t first, uint32_t n)
+@@ -4442,6 +4851,130 @@ static void contig_take(uint32_t first, uint32_t n)
          g_contig_first_free++;
  }
  
@@ -23574,7 +24021,7 @@ index 36739a1..52ee9cf 100644
  /* Whether page q may start or extend a new block.
   *
   * The first pass also keeps out of the loaded image's physical range. Here
-@@ -4497,6 +5022,8 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
+@@ -4497,6 +5030,8 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
      if (limit > CONTIG_USABLE) limit = CONTIG_USABLE;
  
      contig_lock();
@@ -23583,7 +24030,7 @@ index 36739a1..52ee9cf 100644
      if (lo_page < g_contig_first_free) lo_page = g_contig_first_free;
      for (pass = contig_avoid_image() ? 0 : 1; pass < 2 && !result; pass++) {
          int avoid = pass == 0;
-@@ -4523,6 +5050,15 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
+@@ -4523,6 +5058,15 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
      if (result) {
          g_contig_allocs++;
          contig_report("alloc", result, n);
@@ -23599,7 +24046,7 @@ index 36739a1..52ee9cf 100644
      } else {
          uint32_t best = 0, run = 0;
          for (q = 0; q < CONTIG_USABLE; q++) {
-@@ -4539,12 +5075,18 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
+@@ -4539,12 +5083,18 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
      }
      contig_unlock();
  
@@ -23620,7 +24067,7 @@ index 36739a1..52ee9cf 100644
          memset((void *)((uintptr_t)result + g_memory_offset), 0,
                 (size_t)n * CONTIG_PAGE);
      }
-@@ -4613,13 +5155,19 @@ int xbox_ContiguousFree(uint32_t va)
+@@ -4613,13 +5163,19 @@ int xbox_ContiguousFree(uint32_t va)
          }
          return 0;
      }
@@ -23645,7 +24092,7 @@ index 36739a1..52ee9cf 100644
      contig_unlock();
      return 1;
  }
-@@ -4672,190 +5220,52 @@ uint32_t xbox_ContiguousInUseBytes(void)
+@@ -4672,190 +5228,52 @@ uint32_t xbox_ContiguousInUseBytes(void)
      return g_contig_pages_in_use * CONTIG_PAGE;
  }
  
@@ -23870,7 +24317,7 @@ index 36739a1..52ee9cf 100644
  }
  
  
-@@ -5063,7 +5473,7 @@ void xbox_HeapFree(uint32_t xbox_va)
+@@ -5063,7 +5481,7 @@ void xbox_HeapFree(uint32_t xbox_va)
           * An emptied slot keeps its address: heap_block_at binary-searches
           * the table by address. */
          {
@@ -23879,7 +24326,7 @@ index 36739a1..52ee9cf 100644
              if (xbox_HeapReclaimEnabled()) {
                  while (n < g_heap_block_count && g_heap_blocks[n].size == 0) n++;
                  while (p >= 0 && g_heap_blocks[p].size == 0) p--;
-@@ -5077,12 +5487,7 @@ void xbox_HeapFree(uint32_t xbox_va)
+@@ -5077,12 +5495,7 @@ void xbox_HeapFree(uint32_t xbox_va)
                  g_heap_blocks[p].addr + g_heap_blocks[p].size == g_heap_blocks[i].addr) {
                  g_heap_blocks[p].size += g_heap_blocks[i].size;
                  g_heap_blocks[i].size = 0;
@@ -24480,10 +24927,10 @@ index 3fafbe7..fdcb08d 100644
  endif()
 diff --git a/src/video/fb_about.c b/src/video/fb_about.c
 new file mode 100644
-index 0000000..dbc2539
+index 0000000..eca58e4
 --- /dev/null
 +++ b/src/video/fb_about.c
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,188 @@
 +/* fb_about.c - the settings menu's About tab (fb_present.c).
 + *
 + * The tab lists the other ports by the same author and where to report a
@@ -24526,6 +24973,8 @@ index 0000000..dbc2539
 +    { "BMXAfterDark",   "BMX After Dark",  "BMX XXX",                          "bmx-after-dark" },
 +    { "AgesGTOffline",  "AgesGT Offline",  "Sega GT Online",                   "agesgt-offline" },
 +    { "TitaniumLegion", "Titanium Legion", "Steel Battalion (pre-alpha)",      "titanium-legion" },
++    { "IronWing",       "IronWing",        "GunValkyrie (beta)",               "ironwing" },
++    { "SwordsToAGunfight2", "Swords to a Gunfight 2", "Unreal Championship 2 (beta)", "swordstoagunfight2" },
 +};
 +#define NPORTS ((int)(sizeof s_ports / sizeof s_ports[0]))
 +
