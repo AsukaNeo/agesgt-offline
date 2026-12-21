@@ -11,8 +11,9 @@ WHAT YOU NEED
   - Your own copy of Sega GT Online for the original Xbox, USA release: its
     disc image (.iso) or its files (default.xbe and the rest of the disc).
     Nothing from the game is included in this download.
-  - Windows 10 or 11, 64-bit, and a graphics card with Direct3D 11.
-    Vulkan is offered under Settings > Graphics > Renderer.
+  - Windows 10 or 11, 64-bit, and a graphics card with Vulkan 1.3 or
+    Direct3D 11. Vulkan is the renderer unless you pick Direct3D 11 under
+    Settings > Graphics > Renderer.
   - An Xbox-style controller is recommended.
 
 FIRST START

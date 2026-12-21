@@ -186,11 +186,11 @@ static void agt_default_env(void)
         if (!getenv(defaults[i][0]))
             _putenv_s(defaults[i][0], defaults[i][1]);
 
-    /* The renderer: the GPU back end, Direct3D 11 unless [display]
-     * renderer=vulkan (which falls back to Direct3D 11 itself if Vulkan won't
-     * start), or the CPU with renderer=software. Direct3D 11 stays the default
-     * here: in races Vulkan holds 45-58 fps where Direct3D 11 holds 60
-     * (2026-12-13, likely the ~1000 visibility tests a second).
+    /* The renderer: the GPU back end, Vulkan unless [display] renderer=gpu
+     * (Direct3D 11; Vulkan also falls back to it if it won't start), or the
+     * CPU with renderer=software. Vulkan was held back while its races ran
+     * 45-58 fps; with the visibility tests no longer waiting (toolkit,
+     * 2026-12-21) it races at 59-60 like Direct3D 11.
      * Settled here, before anything asks, because the back end is chosen
      * once. The ini is the one the window reads (fb_present.c): RECOMP_INI,
      * then the working directory, then beside the exe. AGT_PB_BACKEND_SET
@@ -218,7 +218,7 @@ static void agt_default_env(void)
                 strncat(ini, "\\agesgtoffline.ini", sizeof ini - strlen(ini) - 1);
             }
         }
-        GetPrivateProfileStringA("display", "renderer", "gpu", val, sizeof val, ini);
+        GetPrivateProfileStringA("display", "renderer", "vulkan", val, sizeof val, ini);
         _putenv_s("RECOMP_PB_BACKEND", !_stricmp(val, "software") ? "cpu"
                                        : !_stricmp(val, "gpu") || !_stricmp(val, "d3d11")
                                        ? "d3d11" : "vulkan");

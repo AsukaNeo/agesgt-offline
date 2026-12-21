@@ -3,6 +3,12 @@
 What changed in each download. The [Releases](https://github.com/AsukaNeo/agesgt-offline/releases)
 page has the zips.
 
+## Unreleased
+
+- **Vulkan is the default renderer now.** Races hold 60 fps on it as on
+  Direct3D 11, which stays under Settings > Graphics > Renderer. If you saved
+  your settings with 1.0.0, they keep Direct3D 11 until you pick Vulkan there.
+
 ## 1.0.0
 
 - **New menus.** The title screen is a row of buttons under the logo, and the

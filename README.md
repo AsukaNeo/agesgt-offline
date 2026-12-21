@@ -59,7 +59,7 @@ from the game is included here.
 ## Status
 
 - ✅ Quick Battle races and the career, menus, audio, controller with rumble, keyboard
-- ✅ GPU renderer (Direct3D 11, or Vulkan from the settings) with the cars' lighting and reflections, up to 8x the Xbox's resolution
+- ✅ GPU renderer (Vulkan, or Direct3D 11 from the settings) with the cars' lighting and reflections, up to 8x the Xbox's resolution
 - ✅ A steady 60 fps in races, and higher frame rates if you want them
 - ✅ A title screen and a settings menu (also over the game on F10) shared by every AsukaNeo port, with prompts for Xbox and PlayStation pads or the keyboard
 - 🚧 Car shadows: only a faint footprint under your car, none under the others
@@ -75,7 +75,7 @@ graphics cards are very welcome.
 
 - *Sega GT Online* for the original Xbox, the **North American release**, as a
   disc image (`.iso`) or its files (`default.xbe` and the rest of the disc)
-- 64-bit Windows 10 or 11 and a graphics card that does Direct3D 11 (or Vulkan 1.3)
+- 64-bit Windows 10 or 11 and a graphics card that does Vulkan 1.3 or Direct3D 11
 - About 4 GB of free disk space if you start from a disc image, which is
   unpacked next to the exe
 
@@ -127,9 +127,8 @@ the title card:
 
 - **Fullscreen**, **VSync**, **Scale** (fit, integer or stretch) and the
   **Filter** used to scale the picture to your window
-- **Renderer**: Direct3D 11 or Vulkan on the GPU, or the console's way on the
-  CPU. Direct3D 11 is the default: in races it holds 60 fps where Vulkan
-  doesn't yet
+- **Renderer**: Vulkan or Direct3D 11 on the GPU, or the console's way on the
+  CPU. Vulkan is the default, and falls back to Direct3D 11 if it won't start
 - **Render resolution**: up to 8x the Xbox's (5120x3840)
 - **Anisotropic filtering** up to 16x, **Sharpening** (AMD FidelityFX CAS),
   **Anti-aliasing** (SMAA or FXAA), **FSR 1** as the window filter, **HUD and
