@@ -184,7 +184,7 @@ index 0ea48b3..47d2d07 100644
  | `RECOMP_APU_MIXDOWN_ALL` | on | `0` limits the mixdown. | `apu_dsp.c` |
  | `RECOMP_APU_DSP_ACK` | auto | DSP doorbell acknowledgement: `auto` derives it, `0`/`off` disables, or a list of addresses. | `apu_dsp.c` |
 diff --git a/src/apu/apu_core.c b/src/apu/apu_core.c
-index e54497f..8036034 100644
+index e54497f..8640c31 100644
 --- a/src/apu/apu_core.c
 +++ b/src/apu/apu_core.c
 @@ -25,6 +25,9 @@
@@ -382,7 +382,7 @@ index e54497f..8036034 100644
      s_irq_next_ns = now + 5000000000ull;
  }
  
-@@ -1325,6 +1358,12 @@ static void *mcpx_apu_frame_thread(void *arg)
+@@ -1325,6 +1358,22 @@ static void *mcpx_apu_frame_thread(void *arg)
                          " pace waits may run late\n");
  #endif
      ApuFrameGap gap = { 0 };
@@ -392,10 +392,20 @@ index e54497f..8036034 100644
 +     * restarts the late schedule, and the APU ran ~10 % slow. */
 +    timeBeginPeriod(1);
 +#endif
++#ifdef _WIN32
++    /* At normal priority this thread loses its 0.67 ms frame deadline
++     * while the CPU rasteriser and the title's own threads run, the
++     * device queue runs dry, and the silence lands in streamed music as
++     * clicks (upstream #445). HIGHEST, not TIME_CRITICAL: it sleeps most
++     * of every frame and must not starve the guest. */
++    if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST))
++        fprintf(stderr, "[APU] frame thread: HIGHEST priority refused;"
++                        " pace waits may run late\n");
++#endif
      qemu_mutex_lock(&d->lock);
  
      while (!qatomic_read(&d->exiting)) {
-@@ -1463,6 +1502,9 @@ static void *mcpx_apu_frame_thread(void *arg)
+@@ -1463,6 +1512,9 @@ static void *mcpx_apu_frame_thread(void *arg)
      }
  
      qemu_mutex_unlock(&d->lock);
