@@ -22,7 +22,7 @@
 <p align="center">
   <a href="https://github.com/AsukaNeo/agesgt-offline/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp; <a href="#getting-started">Getting started</a>
-  &nbsp;·&nbsp; <a href="#settings">Settings</a>
+  &nbsp;·&nbsp; <a href="#controls-and-settings">Settings</a>
   &nbsp;·&nbsp; <a href="#if-something-goes-wrong">Troubleshooting</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a>
   &nbsp;·&nbsp; <a href="https://github.com/AsukaNeo/agesgt-offline/issues">Report a bug</a>
@@ -106,52 +106,11 @@ program. You can check your copy before downloading:
 To update, unzip the new version over the old one. Your saves and settings stay
 put.
 
-## Controls
+## Controls and settings
 
-Any Xbox-style controller works and plays as player 1, and so do the
-DualShock 4 and DualSense. In a race, **Black**
-changes the camera. On the keyboard: **Enter** = Start, **Backspace** = Back,
-**Z X C V** = A B X Y, **Q E** = White and Black, **1 3** = the triggers,
-**WASD** = left stick, **IJKL** = right stick, **arrow keys** = d-pad.
+Any Xbox-style controller works, and so do the DualShock 4 and DualSense, with rumble. The keyboard works too.
 
-| Key | What it does |
-|---|---|
-| F10, or Back+Start | Settings menu |
-| Alt+Enter or F11 | Windowed or fullscreen |
-| F12 | Screenshot |
-
-## Settings
-
-Press **F10**, or **Back+Start** on the pad, at any time, or choose Settings on
-the title card:
-
-- **Fullscreen**, **VSync**, **Scale** (fit, integer or stretch) and the
-  **Filter** used to scale the picture to your window
-- **Renderer**: Vulkan or Direct3D 11 on the GPU, or the console's way on the
-  CPU. Vulkan is the default, and falls back to Direct3D 11 if it won't start
-- **Render resolution**: up to 8x the Xbox's (5120x3840)
-- **Anisotropic filtering** up to 16x, **Sharpening** (AMD FidelityFX CAS),
-  **Anti-aliasing** (SMAA or FXAA), **FSR 1** as the window filter, **HUD and
-  menu upscaling** (Super-xBR) and **Brightness**
-- **Frame generation** and an **FPS counter**
-- **Rumble**, an extra **stick dead zone** for worn sticks, and **square
-  stick**, which stretches a modern pad's diagonals to the corners the way the
-  original Xbox pad reached them
-- **PlayStation pads**: DualShock 4 and DualSense work directly, by USB or
-  Bluetooth, with rumble. Auto (the default) ignores them while an Xbox pad,
-  Steam Input or DS4Windows is connected, so one pad never counts twice. The
-  PS button opens the settings menu.
-- **Master volume**, for everything the game plays
-- **Take screenshot**, **Save settings**, **Exit to Windows**
-
-Settings that only take effect when the game starts offer a restart.
-Everything is saved to `agesgtoffline.ini` next to the exe. The frame rate is
-set there too:
-
-```ini
-[display]
-frame_rate=60        ; 60 (the console's), up to 240, or display (your monitor's refresh rate)
-```
+Press **F10** (or **Back+Start** on a pad) at any time for the settings menu. Everything is there, including the controls for your pad or keyboard, and it's saved in `agesgtoffline.ini` next to the game. **F11** switches between windowed and fullscreen, and **F12** takes a screenshot.
 
 ## If something goes wrong
 
