@@ -3,13 +3,12 @@
 </p>
 
 <p align="center">
-  <b>A recompilation of <i>Sega GT Online</i> for the original Xbox, running natively on Windows.</b><br>
+  <b><i>Sega GT Online</i> for the original Xbox, recompiled to run natively on Windows.</b><br>
   You bring your own copy of the game.
 </p>
 
 <p align="center">
   <a href="https://github.com/AsukaNeo/agesgt-offline/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AsukaNeo/agesgt-offline?label=download&color=e8340c"></a>
-  <img alt="Version: 1.0" src="https://img.shields.io/badge/version-1.0-brightgreen">
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-blue">
   <img alt="Original: Xbox" src="https://img.shields.io/badge/original-Xbox-107C10">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-lightgrey"></a>
@@ -25,13 +24,14 @@
   &nbsp;·&nbsp; <a href="#getting-started">Getting started</a>
   &nbsp;·&nbsp; <a href="#settings">Settings</a>
   &nbsp;·&nbsp; <a href="#if-something-goes-wrong">Troubleshooting</a>
+  &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a>
   &nbsp;·&nbsp; <a href="https://github.com/AsukaNeo/agesgt-offline/issues">Report a bug</a>
   &nbsp;·&nbsp; <a href="#more-ports">More ports</a>
   &nbsp;·&nbsp; <a href="https://ko-fi.com/asukaneo">Support on Ko-fi</a>
 </p>
 
 > [!NOTE]
-> **Version 1.0.** Races and the career play at a steady 60 fps. Car shadows don't
+> Version 1.0. Races and the career play at a steady 60 fps. Car shadows don't
 > draw properly yet and widescreen is off for now. If you hit something, please
 > [open an issue](https://github.com/AsukaNeo/agesgt-offline/issues).
 
