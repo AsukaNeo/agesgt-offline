@@ -26,7 +26,7 @@
   &nbsp;·&nbsp; <a href="#if-something-goes-wrong">Troubleshooting</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a>
   &nbsp;·&nbsp; <a href="https://github.com/AsukaNeo/agesgt-offline/issues">Report a bug</a>
-  &nbsp;·&nbsp; <a href="#more-ports">More ports</a>
+  &nbsp;·&nbsp; <a href="#more-from-me">More from me</a>
   &nbsp;·&nbsp; <a href="https://ko-fi.com/asukaneo">Support on Ko-fi</a>
 </p>
 
@@ -47,27 +47,24 @@ from the game is included here.
 
 ## What you get
 
-| | Xbox | AgesGT Offline |
-|---|---|---|
-| Resolution | 640x480 | Up to 5120x3840 |
-| Frame rate | 60 | 60, 120 or your display's refresh rate, plus optional frame generation |
-| Image options | None | Anisotropic filtering, sharpening, SMAA or FXAA, AMD FSR 1 upscaling, HUD upscaling |
-| Display | Your TV | Windowed or fullscreen |
-| Controls | Xbox pad | Any Xbox-style controller with rumble, or the keyboard |
-| Saves | The console's hard drive | A `saves` folder next to the exe |
+Quick Battle races and the career play at a steady 60 fps, with menus, audio and
+rumble.
 
-## Status
+### Enhancements
 
-- ✅ Quick Battle races and the career, menus, audio, controller with rumble, keyboard
-- ✅ GPU renderer (Vulkan, or Direct3D 11 from the settings) with the cars' lighting and reflections, up to 8x the Xbox's resolution
-- ✅ A steady 60 fps in races, and higher frame rates if you want them
-- ✅ A title screen and a settings menu (also over the game on F10) shared by every AsukaNeo port, with prompts for Xbox and PlayStation pads or the keyboard
-- 🚧 Car shadows: only a faint footprint under your car, none under the others
-- 🚧 Widescreen: the game refuses to start with the widescreen video setting, so it's hidden for now
-- ⛔ No online play: Xbox Live is gone
+- Up to 5120x3840 instead of 640x480, with the cars' lighting and reflections
+- 60, 120 or your display's refresh rate, plus optional frame generation
+- Anisotropic filtering, sharpening, SMAA or FXAA, AMD FSR 1 and HUD upscaling
+- Windowed or fullscreen
+- Any Xbox-style controller with rumble, or the keyboard
+- Saves in a `saves` folder next to the exe
 
-It has only been tested on an NVIDIA GeForce RTX 5080. Reports from other
-graphics cards are very welcome.
+### In progress and known issues
+
+- Car shadows: only a faint footprint under your car, none under the others
+- Widescreen: the game refuses to start with its widescreen setting, so it's hidden for now
+- No online play: Xbox Live is gone
+- It has only been tested on an NVIDIA GeForce RTX 5080. Reports from other graphics cards are very welcome.
 
 ## Getting started
 
@@ -162,24 +159,11 @@ builds with `AGT_RELEASE=ON` and checks that no piece of the game's program is
 inside the exe. [docs/from-other-ports.md](docs/from-other-ports.md) lists
 ideas taken from other Xbox recomps.
 
-## More ports
+## More from me
 
-The other Xbox games I've recompiled to run natively on Windows. Each one
-needs your own copy of the game.
-
-| Port | Plays |
-|---|---|
-| [Exonerated](https://github.com/AsukaNeo/Exonerated) | *Deathrow* |
-| [Aggro Royale](https://github.com/AsukaNeo/aggro-royale) | *Aggressive Inline* |
-| [Famous Biker 2](https://github.com/AsukaNeo/famous-biker-2) | *Dave Mirra Freestyle BMX 2* |
-| [BMX After Dark](https://github.com/AsukaNeo/bmx-after-dark) | *BMX XXX* |
-| [Titanium Legion](https://github.com/AsukaNeo/titanium-legion) | *Steel Battalion* (alpha in progress: the first mission plays) |
-| [IronWing](https://github.com/AsukaNeo/ironwing) | *GunValkyrie* (beta) |
-| [Swords to a Gunfight 2](https://github.com/AsukaNeo/swordstoagunfight2) | *Unreal Championship 2* (beta) |
-
-All of them, new ones included, are listed at
-[github.com/AsukaNeo](https://github.com/AsukaNeo). In the game,
-**Settings > About** has the same links.
+All of my other ports are listed on my [GitHub page](https://github.com/AsukaNeo).
+If you'd like to support them, you can buy me a coffee on
+[Ko-fi](https://ko-fi.com/asukaneo).
 
 ## Credits
 
@@ -195,11 +179,6 @@ All of them, new ones included, are listed at
   one follows
 
 Licences and details for all of these are in [NOTICE](NOTICE).
-
-## Support
-
-If you'd like to support this and the other ports, you can buy me a coffee on
-[Ko-fi](https://ko-fi.com/asukaneo).
 
 ## AI assistance
 
