@@ -42,5 +42,5 @@
     "The widescreen video flag sends the game to the dashboard",
     "Testing on more graphics cards"
   ],
-  "notes": "Version 1.0. Races and the career play at 60 fps on a Direct3D 11 renderer (Vulkan optional), up to 8x the Xbox resolution, with SMAA, FSR 1 and HUD upscaling, with frame rates above 60 and frame generation. Title card with settings, F10 overlay, controller with rumble, keyboard. Xbox Live is gone, so online modes are not supported. Needs your own North American copy. Known: car shadows don't draw properly, and widescreen is off for now."
+  "notes": "Version 1.1. Races and the career play at 60 fps on a Vulkan renderer (Direct3D 11 optional), in 4:3 or widescreen (16:9, 16:10, 21:9), up to 8x the Xbox resolution, with SMAA, FSR 1 and HUD upscaling, with frame rates above 60 and frame generation. Title card with settings, F10 overlay, controller with rumble, keyboard. Xbox Live is gone, so online modes are not supported. Needs your own North American copy. Known: car shadows don't draw properly, and split screen sometimes freezes while a race loads."
 }

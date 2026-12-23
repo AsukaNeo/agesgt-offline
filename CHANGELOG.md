@@ -3,7 +3,7 @@
 What changed in each download. The [Releases](https://github.com/AsukaNeo/agesgt-offline/releases)
 page has the zips.
 
-## Unreleased
+## 1.1.0 (2026-12-23)
 
 - **Widescreen**, under Settings > Display: 16:9, 16:10 or 21:9, with more of
   the track at the sides. It covers races, replays and the mirror. The lap
@@ -14,6 +14,12 @@ page has the zips.
 - **Vulkan is the default renderer now.** Races hold 60 fps on it as on
   Direct3D 11, which stays under Settings > Graphics > Renderer. If you saved
   your settings with 1.0.0, they keep Direct3D 11 until you pick Vulkan there.
+- **Steadier frame rate on Vulkan.** The game no longer waits on the GPU's
+  visibility tests, which had cost Vulkan races a few frames a second.
+- **Logs kept.** The last 20 `xbox_kernel.log` files go to a `logs` folder,
+  and the screen no longer goes to sleep while you play.
+- The sound thread runs at a higher priority, from an upstream xboxrecomp
+  pull request.
 
 ## 1.0.0
 

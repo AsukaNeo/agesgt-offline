@@ -30,7 +30,7 @@
 </p>
 
 > [!NOTE]
-> Version 1.0. Races and the career play at a steady 60 fps. Car shadows don't
+> Version 1.1. Races and the career play at a steady 60 fps, now in widescreen too. Car shadows don't
 > draw properly yet. If you hit something, please
 > [open an issue](https://github.com/AsukaNeo/agesgt-offline/issues).
 
