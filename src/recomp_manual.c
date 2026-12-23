@@ -53,6 +53,12 @@ extern ptrdiff_t g_xbox_mem_offset;
 
 /* ── Manual function overrides ─────────────────────────────── */
 
+static void agt_frame_move(void);      /* below: widescreen */
+static void agt_init_objects(void);
+static void agt_hud_task(void);
+static void agt_draw_text_narrow(void);
+static __declspec(thread) uint32_t t_hud_task;
+
 /*
  * Return a function pointer to override the given Xbox VA, or NULL
  * to fall through to the auto-generated dispatch table.
@@ -89,15 +95,13 @@ extern ptrdiff_t g_xbox_mem_offset;
  */
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
-    /*
-     * TODO: Add your overrides here. Examples:
-     *
-     * if (xbox_va == 0x00012345) return traced_sub_00012345;
-     * if (xbox_va == 0x00067890) return stub_00067890;
-     * if (xbox_va == 0x000ABCDE) return fixed_sub_000ABCDE;
-     */
-
-    (void)xbox_va;
+    if (xbox_va == 0x001AABF0) return agt_frame_move;
+    if (xbox_va == 0x0016A5E0) return agt_init_objects;
+    if (xbox_va == 0x001825F0) return agt_draw_text_narrow;
+    if (MEM32(g_esp) == 0x00142D5Du) {          /* the loop over the 2D tasks */
+        t_hud_task = xbox_va;
+        return agt_hud_task;
+    }
     return (recomp_func_t)0;
 }
 
@@ -210,6 +214,147 @@ void recomp_unimpl(const char *text, uint32_t va)
 }
 
 /* ── Sega GT Online overrides ───────────────────────────────────────────── */
+
+/* Widescreen. The game has a 16:9 mode of its own: told the TV is wide (XGetVideoFlags), its application
+ * constructor (sub_0016A0A0) sets four globals that its cameras, HUD and menus lay themselves out by:
+ *
+ *   0x59B6B8  horizontal stretch, (16/9) / (4/3)      0x59B6C0  anamorphic flag (a byte)
+ *   0x59B6BC  its reciprocal                          0x59B6C4  camera aspect, 640 / 480 * stretch
+ *
+ * Any other shape is the same layout with other numbers, so the one picked in the settings ([display] aspect)
+ * goes in here, before the first objects are made and then every frame, which also makes a change in the menu
+ * live. Told 4:3 (flag 0), nothing is touched. The meaning of the four comes from
+ * PanosK92/sega_gt_online_recompilation (MIT, analysis/display.md), which has them in the European exe at
+ * 0x59CF78-0x59CF84. The two virtuals are the app object's InitDeviceObjects and FrameMove (vtable 0x2BF260,
+ * called indirectly, so this needs no change to the lifted code). */
+#define AGT_STRETCH     0x0059B6B8u
+#define AGT_INV_STRETCH 0x0059B6BCu
+#define AGT_ANAMORPHIC  0x0059B6C0u
+#define AGT_CAM_ASPECT  0x0059B6C4u
+
+extern void sub_001AABF0(void);
+extern void sub_0016A5E0(void);
+extern float xbox_FramebufferWindowAspect(void);
+extern void xbox_FramebufferLimitAspect(int w, int h);
+
+#define AGT_MODE        0x0051E3A0u     /* 0 title, 1 menus, 3 race, 4 replay */
+
+static int agt_on_track(void)
+{
+    return MEM32(AGT_MODE) == 3 || MEM32(AGT_MODE) == 4;
+}
+
+static void agt_sync_aspect(void)
+{
+    float aspect, stretch;
+
+    if (!MEM8(AGT_ANAMORPHIC))
+        return;
+    /* The menus' 2D is one picture laid out for 16:9; wider than that it would only stretch. */
+    aspect = xbox_FramebufferWindowAspect();
+    if (agt_on_track()) {
+        xbox_FramebufferLimitAspect(0, 0);
+    } else {
+        xbox_FramebufferLimitAspect(16, 9);
+        if (aspect > 16.0f / 9.0f)
+            aspect = 16.0f / 9.0f;
+    }
+    if (aspect == MEMF(AGT_CAM_ASPECT))
+        return;
+    stretch = aspect / (4.0f / 3.0f);
+    MEMF(AGT_STRETCH) = stretch;
+    MEMF(AGT_INV_STRETCH) = 1.0f / stretch;
+    MEMF(AGT_CAM_ASPECT) = aspect;
+    fprintf(stderr, "[AGT] widescreen: camera aspect %.4f\n", aspect);
+}
+
+static void agt_init_objects(void)
+{
+    agt_sync_aspect();
+    sub_0016A5E0();
+}
+
+static void agt_frame_move(void)
+{
+    agt_sync_aspect();
+    sub_001AABF0();
+}
+
+/* The 2D layer in a race. The game squeezes its gauge and course map back into proportion itself, around the
+ * middle, and marks those sprites 0x1000 (a filter setting); the lap, times, position, car names, countdown,
+ * standings and pause menu it leaves stretched with the picture. Every task that draws 2D is called from one
+ * loop (return address 0x00142D5D) and only queues, so what each one added is put in proportion on its way out:
+ * the race text stays at the edge it belongs to, anything else keeps together around the middle.
+ *
+ * Queue entries (0x5F4688, 0x74 bytes each): +0x20 kind (1 sprite, 4 callback, 5 text), then at +0x30 the sprite
+ * (texture, x, y, z, scale x, scale y ...) or a pointer to the text block. Text carries one scale for both
+ * directions, so it becomes a callback to the same drawing function, which only ever runs indirectly for us and
+ * narrows the 2D scale while it draws.
+ *
+ * The queue and the choice of edges follow PanosK92/sega_gt_online_recompilation (MIT, src/xbox/runtime.cpp),
+ * which does this on an interpreter. */
+#define AGT_2D_QUEUE    0x005F4688u
+#define AGT_2D_COUNT    0x0061EE38u
+#define AGT_2D_SCALE_X  0x00627068u
+#define AGT_2D_PASS     0x00521810u     /* 0xE: the 2D pass */
+#define AGT_DRAW_TEXT   0x001825F0u
+#define AGT_FULL_WIDTH  600.0f          /* fades and full-screen art cover the picture, whatever its shape */
+
+extern recomp_func_t recomp_lookup(uint32_t xbox_va);
+extern void sub_001825F0(void);
+
+static float agt_hud_anchor(uint32_t task, float x, float y)
+{
+    if (task == 0x000B2300u || task == 0x000B5B30u)     /* race text; times to the car ahead and behind */
+        return x < 320.0f ? 0.0f : 640.0f;
+    if (task == 0x000B6220u)    /* licence test results, and the car's condition under its name */
+        return x > 360.0f ? 640.0f : 320.0f;
+    if (task == 0x00139400u)    /* replay: camera and its maker at the top left, REPLAY bottom right, then the buttons */
+        return y < 120.0f ? 0.0f : y >= 425.0f ? 320.0f : 640.0f;
+    if (task == 0x0005DEE0u)    /* replay: the line about the car, which scrolls across the whole picture */
+        return x;
+    return 320.0f;
+}
+
+static void agt_hud_task(void)
+{
+    uint32_t task = t_hud_task, first = MEM32(AGT_2D_COUNT), n, i;
+    float inv;
+
+    recomp_lookup(task)();
+    n = MEM32(AGT_2D_COUNT);
+    inv = MEMF(AGT_INV_STRETCH);
+    if (!MEM8(AGT_ANAMORPHIC) || inv > 0.999f || n > 1500 || MEM32(AGT_2D_PASS) != 0xE || !agt_on_track())
+        return;
+    for (i = first; i < n; i++) {
+        uint32_t e = AGT_2D_QUEUE + i * 0x74, kind = MEM32(e + 0x20), arg = MEM32(e + 0x30);
+        float x, ax;
+        if (kind == 1 && arg && !(MEM32(e + 0x60) & 0x1000)) {
+            if ((float)MEM32(arg + 0x24) * MEMF(e + 0x40) >= AGT_FULL_WIDTH)
+                continue;
+            x = MEMF(e + 0x34);
+            ax = agt_hud_anchor(task, x, MEMF(e + 0x38));
+            MEMF(e + 0x34) = ax + (x - ax) * inv;
+            MEMF(e + 0x40) *= inv;
+            MEM32(e + 0x60) |= 0x1000;
+        } else if (kind == 5) {
+            x = MEMF(arg + 0x20);
+            ax = agt_hud_anchor(task, x, MEMF(arg + 0x24));
+            MEMF(arg + 0x20) = ax / inv + (x - ax);
+            MEM32(e + 0x20) = 4;
+            MEM32(e + 0x30) = AGT_DRAW_TEXT;
+            MEM32(e + 0x34) = arg;
+        }
+    }
+}
+
+static void agt_draw_text_narrow(void)
+{
+    float scale = MEMF(AGT_2D_SCALE_X);
+    MEMF(AGT_2D_SCALE_X) = scale * MEMF(AGT_INV_STRETCH);
+    sub_001825F0();
+    MEMF(AGT_2D_SCALE_X) = scale;
+}
 
 #include <windows.h>
 

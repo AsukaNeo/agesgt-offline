@@ -174,12 +174,6 @@ static void agt_default_env(void)
          * fence early: RECOMP_FENCE_LATE freezes this game before its first
          * frame. */
         { "RECOMP_KICK_TRAP",       "1" },
-        /* The widescreen video flag sends the game to the dashboard with an
-         * error at boot (launch data type 1, reason 1), which looked like a
-         * crash after changing settings. Hide the option until that's
-         * understood. */
-        { "RECOMP_NO_WIDESCREEN",   "1" },
-
     };
     size_t i;
     for (i = 0; i < sizeof defaults / sizeof defaults[0]; i++)
@@ -423,9 +417,11 @@ static void agt_portable_saves(const char *old_dir)
 
 extern void xbox_LauncherRun(const char *version);
 extern int xbox_FramebufferWindowGpu(void);
+extern void xbox_FramebufferSetWideOptions(int any_aspect);
 
 static void agt_launcher(void)
 {
+    xbox_FramebufferSetWideOptions(1);           /* 16:9, 16:10 or 21:9 (recomp_manual.c, agt_sync_aspect) */
     const char *v = getenv("RECOMP_LAUNCHER");
 #ifdef AGT_RELEASE
     int on = !(v && !strcmp(v, "0"));

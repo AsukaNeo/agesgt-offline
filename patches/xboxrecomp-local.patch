@@ -5372,7 +5372,7 @@ index 299dd69..893aebe 100644
           * and KeReleaseSpinLock included, while the caller still holds the
           * one-CPU gate; a hand-off there queues the gate holder behind
 diff --git a/src/kernel/kernel_hal.c b/src/kernel/kernel_hal.c
-index 38aeeaf..7d97690 100644
+index 38aeeaf..878a905 100644
 --- a/src/kernel/kernel_hal.c
 +++ b/src/kernel/kernel_hal.c
 @@ -57,6 +57,408 @@ extern RECOMP_TLS uint32_t g_fs_base;
@@ -5849,7 +5849,37 @@ index 38aeeaf..7d97690 100644
  {
      if (g_current_irql != (KIRQL)saved) {
          irql_track(g_current_irql, (KIRQL)saved, IRQL_CALLER());
-@@ -1774,12 +2208,16 @@ ULONGLONG __stdcall xbox_KeQueryInterruptTime(void)
+@@ -1439,6 +1873,8 @@ NTSTATUS __stdcall xbox_NtSetSystemTime(PLARGE_INTEGER SystemTime, PLARGE_INTEGE
+  * detection so games can query display capabilities (480p, 720p, widescreen).
+  * ============================================================================ */
+ 
++ULONG xbox_VideoFlags(void);   /* kernel_xbox.c: the user's XC_VIDEO settings */
++
+ static ULONG g_av_saved_data_address = 0;
+ static ULONG g_av_display_mode = 0;
+ 
+@@ -1472,10 +1908,18 @@ VOID __stdcall xbox_AvSendTVEncoderOption(
+          *
+          * HDTV pack keeps 480p/720p available to titles that offer them;
+          * NTSC-M and 60Hz are the North American retail default, and match
+-         * the region reported by ExQueryNonVolatileSetting. */
++         * the region reported by ExQueryNonVolatileSetting.
++         *
++         * The console's answer also carries the user's video settings
++         * (widescreen, 480p: the XC_VIDEO bits, in the same places). D3D
++         * takes a D3DPRESENTFLAG_WIDESCREEN mode only with the widescreen bit
++         * here: without it Sega GT Online's device creation failed as soon as
++         * the settings said 16:9, its main() returned and XAPI left for the
++         * dashboard. */
+         *Result = AV_PACK_HDTV
+                 | (AV_STANDARD_NTSC_M << AV_STANDARD_SHIFT)
+-                | AV_REFRESH_60Hz;
++                | AV_REFRESH_60Hz
++                | xbox_VideoFlags();
+         break;
+ 
+     case AV_OPTION_QUERY_MODE:
+@@ -1774,12 +2218,16 @@ ULONGLONG __stdcall xbox_KeQueryInterruptTime(void)
   * ========================================================================= */
  #define XBOX_TSC_HZ 733333333ull
  
@@ -6185,16 +6215,17 @@ index e92e47c..f4f4aa3 100644
      if (prev == (DWORD)-1) {
          xbox_log(XBOX_LOG_ERROR, XBOX_LOG_THREAD,
 diff --git a/src/kernel/kernel_xbox.c b/src/kernel/kernel_xbox.c
-index c2aece7..1e7f383 100644
+index c2aece7..1b87a42 100644
 --- a/src/kernel/kernel_xbox.c
 +++ b/src/kernel/kernel_xbox.c
 @@ -74,13 +74,17 @@ XBOX_ANSI_STRING xbox_XeImageFileName = {
  static XBOX_LAUNCH_DATA_PAGE g_launch_data_page = {0};
  XBOX_LAUNCH_DATA_PAGE* xbox_LaunchDataPage = &g_launch_data_page;
  
+-static ULONG video_flags(void)
 +int xbox_FramebufferWindowWidescreen(void);   /* src/video/fb_present.c */
 +
- static ULONG video_flags(void)
++ULONG xbox_VideoFlags(void)
  {
      ULONG flags = XC_VIDEO_FLAGS_60Hz;
      const char *widescreen = getenv("RECOMP_VIDEO_WIDESCREEN");
@@ -6215,18 +6246,30 @@ index c2aece7..1e7f383 100644
  /* The console's time zone. The EEPROM holds the bias (UTC = local + bias,
   * in minutes), the standard and daylight biases added to it, four-character
   * names, and the dates daylight time starts and ends (month, week of the
-@@ -234,7 +239,10 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
+@@ -234,9 +239,12 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
          break;
  
      case XC_VIDEO:
 -        /* NTSC 4:3, 480i at 60 Hz unless the host advertises opt-in modes. */
 +        /* The EEPROM keeps the user's video flags in bits 16-23: XAPI's
 +         * XGetVideoFlags returns (value >> 16) & 0x5F (#301; Deathrow's
-+         * sub_0018D1FF). See video_flags: NTSC 480i at 60 Hz, 4:3, unless
++         * sub_0018D1FF). See xbox_VideoFlags: NTSC 480i at 60 Hz, 4:3, unless
 +         * the window is widescreen or RECOMP_VIDEO_* asks for more. */
          if (ValueLength >= sizeof(ULONG)) {
-             *(PULONG)Value = video_flags();
+-            *(PULONG)Value = video_flags();
++            *(PULONG)Value = xbox_VideoFlags();
              if (Type) *Type = 4; /* REG_DWORD */
+             if (ResultLength) *ResultLength = sizeof(ULONG);
+         }
+@@ -327,7 +335,7 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
+         memcpy(blk + 0x28, &s_tz.std_bias, 4);
+         memcpy(blk + 0x2C, &s_tz.dlt_bias, 4);
+         { ULONG v = 1; memcpy(blk + 0x30, &v, 4); }                       /* English */
+-        { ULONG v = video_flags(); memcpy(blk + 0x34, &v, 4); }
++        { ULONG v = xbox_VideoFlags(); memcpy(blk + 0x34, &v, 4); }
+         /* 0x58 is MiscFlags (0); DvdRegion is the last field, at 0x5C. */
+         { ULONG v = 1; memcpy(blk + 0x5C, &v, 4); }                       /* DVD region 1 */
+         if (Type) *Type = 3;
 @@ -376,14 +384,15 @@ NTSTATUS __stdcall xbox_ExSaveNonVolatileSetting(
  
  ULONG __stdcall xbox_PhyGetLinkState(BOOLEAN Verify)
@@ -25173,10 +25216,10 @@ index 0000000..273dcb8
 +#endif
 +#endif
 diff --git a/src/video/fb_present.c b/src/video/fb_present.c
-index cee70c0..6e2ac47 100644
+index cee70c0..85a68a4 100644
 --- a/src/video/fb_present.c
 +++ b/src/video/fb_present.c
-@@ -7,28 +7,92 @@
+@@ -7,28 +7,95 @@
   * implemented, none of it is observable. This is the other half: a window that
   * reads that memory and puts it on screen.
   *
@@ -25223,6 +25266,9 @@ index cee70c0..6e2ac47 100644
 + *                                      (RECOMP_PB_BACKEND=vulkan) or software
 + *                                      (default): shown and saved here; the
 + *                                      title's start-up applies the key.
++ *   RECOMP_ASPECT        aspect        16:9 (default), 16:10 or 21:9: the shape
++ *                                      widescreen takes, where the game can
++ *                                      follow it (xbox_FramebufferSetWideOptions)
 + *   RECOMP_WIDESCREEN    widescreen    0 (default) or 1: tell the title the
 + *                                      TV is 16:9 (it draws anamorphic) and
 + *                                      show the frame 16:9. Read at start.
@@ -25280,7 +25326,7 @@ index cee70c0..6e2ac47 100644
  /* Which keys are down, for the pad stand-in in src/input: this window
   * records them in the shared key table (src/input/keyboard.c).
   *
-@@ -37,16 +101,31 @@
+@@ -37,16 +104,31 @@
   * drawing through GDI never sees it change. The window that has the focus
   * is the thing that receives the keys, so that is what has to remember
   * them. */
@@ -25318,7 +25364,7 @@ index cee70c0..6e2ac47 100644
  static uint32_t      s_fb_va, s_fb_pitch, s_fb_width = 640, s_fb_height = 480;
  static uint32_t     *s_rgb;           /* converted 32-bit copy for GDI */
  
-@@ -65,68 +144,59 @@ static uint32_t     *s_present[2];
+@@ -65,68 +147,59 @@ static uint32_t     *s_present[2];
  static LONG          s_present_idx = -1;   /* -1 until the first flip */
  static SRWLOCK       s_present_lock = SRWLOCK_INIT;
  
@@ -25440,7 +25486,7 @@ index cee70c0..6e2ac47 100644
  }
  
  void xbox_FramebufferWindowSet(uint32_t fb_va, uint32_t pitch)
-@@ -201,16 +271,20 @@ void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
+@@ -201,16 +274,20 @@ void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
              memset(dst, 0, (size_t)s_fb_width * 4);
          }
      }
@@ -25463,7 +25509,7 @@ index cee70c0..6e2ac47 100644
          memcpy(dst, s_present[s_present_idx],
                 (size_t)s_fb_width * s_fb_height * 4);
          copied = 1;
-@@ -241,76 +315,453 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
+@@ -241,76 +318,511 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
      InterlockedExchange(&s_frame_draws, (LONG)draws);
  }
  
@@ -25523,6 +25569,7 @@ index cee70c0..6e2ac47 100644
 +    int  gpu;               /* the GPU back end draws: GPU_D3D11 or GPU_VULKAN (non-zero), or 0 */
 +    int  render_scale;      /* GPU back end target size, x the guest's; read at start */
 +    int  widescreen;        /* the title is told 16:9 and the frame shown 16:9; at start */
++    int  aspect;            /* [display] aspect while widescreen: ASPECT_16_9, _16_10, _21_9 */
 +    int  anisotropy;        /* GPU back end texture filtering floor: 0 (title's), 2-16 */
 +    int  ui_scale;          /* GPU back end: the 2D art (HUD, menus, fonts) Super-xBR 2x or 4x, 0 off */
 +    int  sharpen;           /* present-time CAS strength, 0 (off) to 100 */
@@ -25559,12 +25606,64 @@ index cee70c0..6e2ac47 100644
 +    xbox_PathSetSkipIntros(s_cfg.skip_intros);
 +}
 +
-+/* The width the frame is shown at: the frame's own, or 16:9 of its height
-+ * when the title was told the TV is widescreen (it then draws anamorphic,
-+ * squeezed into the same frame, as for a TV that stretches it). */
++enum { ASPECT_16_9, ASPECT_16_10, ASPECT_21_9, ASPECT_COUNT };
++static const char *const s_aspect_names[ASPECT_COUNT] = { "16:9", "16:10", "21:9" };
++static const int s_aspect_w[ASPECT_COUNT] = { 16, 16, 21 }, s_aspect_h[ASPECT_COUNT] = { 9, 10, 9 };
++
++/* What a game supports beyond the console's 16:9: one that takes its camera's
++ * shape from xbox_FramebufferWindowAspect can have any aspect; one that only
++ * has the console's widescreen mode stays at 16:9. */
++static int s_wide_any;
++
++void xbox_FramebufferSetWideOptions(int any_aspect)
++{
++    s_wide_any = any_aspect != 0;
++}
++
++static int aspect_now(void)
++{
++    return s_wide_any && s_cfg.aspect > 0 && s_cfg.aspect < ASPECT_COUNT ? s_cfg.aspect : ASPECT_16_9;
++}
++
++/* The width the frame is shown at: the frame's own, or the chosen aspect of
++ * its height when the title was told the TV is widescreen (it then draws
++ * anamorphic, squeezed into the same frame, as for a TV that stretches it). */
 +static int display_width(void)
 +{
-+    return s_cfg.widescreen ? (int)((s_fb_height * 16 + 4) / 9) : (int)s_fb_width;
++    int a = aspect_now();
++    return s_cfg.widescreen ? (int)((s_fb_height * s_aspect_w[a] + s_aspect_h[a] / 2) / s_aspect_h[a])
++                            : (int)s_fb_width;
++}
++
++/* Screens a game can't widen that far (menus laid out for 16:9, say): the
++ * frame is shown no wider than w:h of its height, with bars at the sides, until
++ * this is called again. 0, 0 lifts it. The window keeps its shape. */
++static volatile int s_limit_w, s_limit_h;
++
++void xbox_FramebufferLimitAspect(int w, int h)
++{
++    s_limit_h = h;
++    s_limit_w = w;
++}
++
++static int shown_width(void)
++{
++    int w = display_width(), lw = s_limit_w, lh = s_limit_h, m;
++    if (!s_cfg.widescreen || lw <= 0 || lh <= 0)
++        return w;
++    m = (int)((s_fb_height * lw + lh / 2) / lh);
++    return w < m ? w : m;
++}
++
++/* The widescreen shape chosen, whatever limit is on; 4:3 when it is off. */
++float xbox_FramebufferWindowAspect(void)
++{
++    int a;
++    if (!getenv("RECOMP_FB_WINDOW"))
++        return 4.0f / 3.0f;
++    cfg_load_once();
++    a = aspect_now();
++    return s_cfg.widescreen ? (float)s_aspect_w[a] / (float)s_aspect_h[a] : 4.0f / 3.0f;
 +}
 +
 +/* Whether to tell the title the TV is widescreen (RECOMP_WIDESCREEN or
@@ -25746,6 +25845,11 @@ index cee70c0..6e2ac47 100644
 +        s_cfg.render_scale = RECOMP_RENDER_SCALE_MAX;
 +    }
 +    s_cfg.widescreen = cfg_int("RECOMP_WIDESCREEN", "widescreen", 0) != 0;
++    {
++        char a[16];
++        cfg_str("RECOMP_ASPECT", "aspect", "16:9", a, sizeof a);
++        s_cfg.aspect = !strcmp(a, "21:9") ? ASPECT_21_9 : !strcmp(a, "16:10") ? ASPECT_16_10 : ASPECT_16_9;
++    }
 +    /* RECOMP_NO_WIDESCREEN=1: a title that can't take the widescreen video
 +     * flag (Sega GT Online boots to the dashboard with an error when it is
 +     * set). The ini's value is ignored and the Widescreen row hidden. */
@@ -25808,7 +25912,7 @@ index cee70c0..6e2ac47 100644
 +/* Where the frame goes in a cw x ch client area. */
 +static void fit_rect(int cw, int ch, int *x, int *y, int *w, int *h)
 +{
-+    int sw = display_width(), sh = (int)s_fb_height, k;
++    int sw = shown_width(), sh = (int)s_fb_height, k;
 +
 +    if (cw < 1) cw = 1;
 +    if (ch < 1) ch = 1;
@@ -25959,17 +26063,17 @@ index cee70c0..6e2ac47 100644
 +            if (!(l & (1 << 30)))
 +                InterlockedExchange(&s_want_screenshot, 1);
 +            return 0;
-+        }
+         }
 +        if ((s_ov_open || s_launcher) && m == WM_KEYDOWN) {
 +            /* The overlay (or the launcher) has the keyboard; arrows repeat. */
 +            InterlockedExchange(&s_ov_key, (LONG)w);
 +            return 0;
-         }
++        }
 +        xbox_InputKeySet((int)w, 1);
          /* RECOMP_KEY_TRACE: each key as it arrives, edge-triggered.
           *
           * The obvious diagnostic -- sampling which keys are held, once a
-@@ -332,43 +783,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
+@@ -332,43 +844,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
      case WM_KEYUP:
      case WM_SYSKEYUP:
          xbox_InputKeySet((int)w, 0);
@@ -26024,7 +26128,7 @@ index cee70c0..6e2ac47 100644
      }
      return DefWindowProcA(h, m, w, l);
  }
-@@ -454,206 +885,3742 @@ int xbox_FramebufferDumpBmp(const char *path)
+@@ -454,198 +946,3701 @@ int xbox_FramebufferDumpBmp(const char *path)
      return 0;
  }
  
@@ -26045,7 +26149,7 @@ index cee70c0..6e2ac47 100644
 +enum { OV_FULLSCREEN, OV_VSYNC, OV_FILTER, OV_SCALE, OV_GPU, OV_RENDER, OV_WIDE,
 +       OV_ANISO, OV_SHARPEN, OV_FXAA, OV_FRAMEGEN, OV_FPS,
 +       OV_RUMBLE, OV_DEADZONE, OV_SQUARE, OV_PSPADS, OV_VOLUME, OV_SKIPINTRO, OV_SCREENSHOT, OV_SAVE, OV_RESTART, OV_EXIT, OV_CLOSE,
-+       OV_PLAY, OV_SETTINGS, OV_BACK, OV_UISCALE, OV_BRIGHT, OV_ABOUT, OV_ABOUTBACK, OV_ABOUT0, OV_ABOUTLAST = OV_ABOUT0 + FB_ABOUT_MAX_ROWS - 1, OV_ITEMS };
++       OV_PLAY, OV_SETTINGS, OV_BACK, OV_UISCALE, OV_BRIGHT, OV_ASPECT, OV_ABOUT, OV_ABOUTBACK, OV_ABOUT0, OV_ABOUTLAST = OV_ABOUT0 + FB_ABOUT_MAX_ROWS - 1, OV_ITEMS };
 +#define OV_MAX_ROWS 28
 +
 +/* The renderer and widescreen picked in the overlay. The back end is chosen
@@ -26093,6 +26197,13 @@ index cee70c0..6e2ac47 100644
 +}
 +
 +static void ov_status(const char *msg)
++{
++    snprintf(s_ov.status, sizeof s_ov.status, "%s", msg);
++    s_ov.status_until = GetTickCount() + 3000;
++    s_ov.dirty = 1;
++}
++
++static void ov_set_open(int on)
  {
 -    static LONG lw, lh;
 -    RECT c;
@@ -26100,13 +26211,6 @@ index cee70c0..6e2ac47 100644
 -    GetClientRect(hwnd, &c);
 -    cw = c.right - c.left; ch = c.bottom - c.top;
 -    if (cw <= 0 || ch <= 0)
-+    snprintf(s_ov.status, sizeof s_ov.status, "%s", msg);
-+    s_ov.status_until = GetTickCount() + 3000;
-+    s_ov.dirty = 1;
-+}
-+
-+static void ov_set_open(int on)
-+{
 +    if (s_launcher || on == (s_ov_open != 0))
          return;
 -    if (cw != lw || ch != lh) {
@@ -26212,14 +26316,14 @@ index cee70c0..6e2ac47 100644
 -                               work.top + ((work.bottom - work.top) - (r.bottom - r.top)) / 2,
 -                               r.right - r.left, r.bottom - r.top,
 -                               NULL, NULL, GetModuleHandleA(NULL), NULL);
--    }
--    if (!hwnd) {
--        InterlockedExchange(&s_fb_running, 0);
--        return 0;
 +        for (i = OV_FULLSCREEN; i <= OV_VOLUME; i++)
 +            if (!(no_wide && i == OV_WIDE))
 +                rows[n++] = i;
      }
+-    if (!hwnd) {
+-        InterlockedExchange(&s_fb_running, 0);
+-        return 0;
+-    }
 -    hdc = GetDC(hwnd);
 -    {
 -        const char *fs = getenv("RECOMP_FULLSCREEN");
@@ -26229,6 +26333,8 @@ index cee70c0..6e2ac47 100644
 +        rows[n++] = OV_SKIPINTRO;
 +    rows[n++] = OV_UISCALE;
 +    rows[n++] = OV_BRIGHT;
++    if (s_wide_any)
++        rows[n++] = OV_ASPECT;
 +    if (s_launcher) {
 +        rows[n++] = OV_BACK;
 +        return n;
@@ -26253,42 +26359,12 @@ index cee70c0..6e2ac47 100644
 -    s_rgb = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
 -    /* A window pinned to one address shows that memory and nothing else. */
 -    fb_pinned = getenv("RECOMP_FB_VA") != NULL;
-+/* The settings in categories, down the sidebar as the other ports have
-+ * them: each row's category, and the rows of one. */
-+static int ov_page_of(int i)
-+{
-+    switch (i) {
-+    case OV_FULLSCREEN: case OV_VSYNC: case OV_SCALE: case OV_WIDE:
-+    case OV_FRAMEGEN: case OV_FPS:
-+        return PG_DISPLAY;
-+    case OV_FILTER: case OV_GPU: case OV_RENDER: case OV_ANISO:
-+    case OV_UISCALE: case OV_SHARPEN: case OV_BRIGHT: case OV_FXAA:
-+        return PG_GRAPHICS;
-+    case OV_RUMBLE: case OV_DEADZONE: case OV_SQUARE: case OV_PSPADS:
-+        return PG_CONTROLS;
-+    default:
-+        return PG_SYSTEM;
-+    }
-+}
- 
+-
 -    fprintf(stderr, "  [FBWIN] framebuffer window open (%ux%u)\n",
 -            s_fb_width, s_fb_height);
 -    if (gpu_present_enabled())
 -        gpu_present_init(hwnd, s_fb_width, s_fb_height);
-+/* Where a row sits in its category, so each group's rows come together. */
-+static int ov_rank(int i)
-+{
-+    static const int order[] = { OV_FULLSCREEN, OV_VSYNC, OV_SCALE, OV_WIDE, OV_FRAMEGEN, OV_FPS,
-+                                 OV_GPU, OV_RENDER, OV_FILTER, OV_ANISO, OV_UISCALE, OV_SHARPEN, OV_BRIGHT, OV_FXAA,
-+                                 OV_RUMBLE, OV_DEADZONE, OV_SQUARE, OV_PSPADS,
-+                                 OV_VOLUME, OV_SKIPINTRO };
-+    int k;
-+    for (k = 0; k < (int)(sizeof order / sizeof order[0]); k++)
-+        if (order[k] == i)
-+            return k;
-+    return 100 + i;
-+}
- 
+-
 -    while (InterlockedCompareExchange(&s_fb_running, 1, 1)) {
 -        MSG msg;
 -        int paced = 0;
@@ -26353,6 +26429,48 @@ index cee70c0..6e2ac47 100644
 -        }
 -        if (!paced)
 -            Sleep(16);                  /* D3D11's Present waited for vsync */
++/* The settings in categories, down the sidebar as the other ports have
++ * them: each row's category, and the rows of one. */
++static int ov_page_of(int i)
++{
++    switch (i) {
++    case OV_FULLSCREEN: case OV_VSYNC: case OV_SCALE: case OV_WIDE: case OV_ASPECT:
++    case OV_FRAMEGEN: case OV_FPS:
++        return PG_DISPLAY;
++    case OV_FILTER: case OV_GPU: case OV_RENDER: case OV_ANISO:
++    case OV_UISCALE: case OV_SHARPEN: case OV_BRIGHT: case OV_FXAA:
++        return PG_GRAPHICS;
++    case OV_RUMBLE: case OV_DEADZONE: case OV_SQUARE: case OV_PSPADS:
++        return PG_CONTROLS;
++    default:
++        return PG_SYSTEM;
+     }
+-
+-    gpu_present_shutdown();
+-    ReleaseDC(hwnd, hdc);
+-    DestroyWindow(hwnd);
+-    free(s_rgb);
+-    s_rgb = NULL;
+-    free(s_pvideo_source);
+-    s_pvideo_source = NULL;
+-    return 0;
+ }
+ 
+-void xbox_FramebufferWindowStart(void)
++/* Where a row sits in its category, so each group's rows come together. */
++static int ov_rank(int i)
++{
++    static const int order[] = { OV_FULLSCREEN, OV_VSYNC, OV_SCALE, OV_WIDE, OV_ASPECT, OV_FRAMEGEN, OV_FPS,
++                                 OV_GPU, OV_RENDER, OV_FILTER, OV_ANISO, OV_UISCALE, OV_SHARPEN, OV_BRIGHT, OV_FXAA,
++                                 OV_RUMBLE, OV_DEADZONE, OV_SQUARE, OV_PSPADS,
++                                 OV_VOLUME, OV_SKIPINTRO };
++    int k;
++    for (k = 0; k < (int)(sizeof order / sizeof order[0]); k++)
++        if (order[k] == i)
++            return k;
++    return 100 + i;
++}
++
 +static int ov_page_rows(int page, int *rows)
 +{
 +    int all[OV_MAX_ROWS], n, i, m = 0, keep = s_ov.page;
@@ -26370,36 +26488,25 @@ index cee70c0..6e2ac47 100644
 +        for (j = m++; j > 0 && ov_rank(rows[j - 1]) > ov_rank(r); j--)
 +            rows[j] = rows[j - 1];
 +        rows[j] = r;
-     }
++    }
 +    return m;
 +}
- 
--    gpu_present_shutdown();
--    ReleaseDC(hwnd, hdc);
--    DestroyWindow(hwnd);
--    free(s_rgb);
--    s_rgb = NULL;
--    free(s_pvideo_source);
--    s_pvideo_source = NULL;
--    return 0;
++
 +/* The rows the menu shows now: the title card's, or the open category's. */
 +static int ov_rows(int *rows)
 +{
 +    return ov_page_rows(s_ov.page, rows);
- }
- 
--void xbox_FramebufferWindowStart(void)
++}
++
 +/* The item under the selection, keeping the selection on the list. */
 +static int ov_current(void)
- {
--    HANDLE th;
++{
 +    int rows[OV_MAX_ROWS], n = ov_rows(rows);
 +    if (s_ov.sel >= n) s_ov.sel = n - 1;
 +    if (s_ov.sel < 0) s_ov.sel = 0;
 +    return rows[s_ov.sel];
 +}
- 
--    if (!getenv("RECOMP_FB_WINDOW"))
++
 +
 +static const char *scale_name(int s)
 +{
@@ -26411,25 +26518,19 @@ index cee70c0..6e2ac47 100644
 +{
 +    if (i >= OV_ABOUT0 && i <= OV_ABOUTLAST) {
 +        *label = fb_about_item(i - OV_ABOUT0, s_about_version, value, n);
-         return;
--    if (InterlockedCompareExchange(&s_fb_running, 1, 0) != 0)
++        return;
 +    }
 +    if (i == OV_ABOUT || i == OV_ABOUTBACK) {
 +        *label = i == OV_ABOUT ? "About and more ports" : "Back";
 +        value[0] = 0;
-         return;
--    th = CreateThread(NULL, 0, fb_thread, NULL, 0, NULL);
--    if (th)
--        CloseHandle(th);
--    else
--        InterlockedExchange(&s_fb_running, 0);
++        return;
 +    }
 +    static const char *const labels[OV_ITEMS] = {
 +        "Fullscreen", "VSync", "Filter", "Scale", "Renderer", "Render resolution",
 +        "Widescreen (16:9)", "Anisotropic filtering", "Sharpening", "Anti-aliasing",
 +        "Frame generation", "FPS counter", "Rumble", "Stick dead zone", "Square stick", "PlayStation pads", "Master volume", "Skip intro movies", "Take screenshot",
 +        "Save settings", "Restart now to apply", "Exit to Windows", "Close",
-+        "Play", "Settings", "Back", "HUD and menu upscaling", "Brightness"
++        "Play", "Settings", "Back", "HUD and menu upscaling", "Brightness", "Aspect ratio"
 +    };
 +    if (s_gpu_pending < 0)
 +        s_gpu_pending = s_cfg.gpu;
@@ -26443,7 +26544,7 @@ index cee70c0..6e2ac47 100644
 +    case OV_FILTER:     snprintf(value, n, "%s", s_cfg.filter == FILTER_SHARP ? "Sharp"
 +                                 : s_cfg.filter == FILTER_BILINEAR ? "Bilinear"
 +                                 : s_cfg.filter == FILTER_FSR ? "FSR 1" : "Nearest"); break;
-+    case OV_SCALE:      snprintf(value, n, "%s", s_cfg.scale == SCALE_FIT ? "Fit (4:3)"
++    case OV_SCALE:      snprintf(value, n, "%s", s_cfg.scale == SCALE_FIT ? (s_cfg.widescreen ? "Fit" : "Fit (4:3)")
 +                                 : s_cfg.scale == SCALE_INTEGER ? "Integer" : "Stretch"); break;
 +    case OV_GPU:
 +        snprintf(value, n, "%s%s", s_gpu_pending == GPU_VULKAN ? "GPU (Vulkan)"
@@ -26458,6 +26559,7 @@ index cee70c0..6e2ac47 100644
 +                     s_fb_width * (uint32_t)s_cfg.render_scale,
 +                     s_fb_height * (uint32_t)s_cfg.render_scale);
 +        break;
++    case OV_ASPECT:     snprintf(value, n, "%s", s_aspect_names[aspect_now()]); break;
 +    case OV_WIDE:
 +        snprintf(value, n, "%s%s", s_wide_pending ? "On" : "Off",
 +                 s_wide_pending != s_cfg.widescreen ? " (restart)" : "");
@@ -26537,6 +26639,7 @@ index cee70c0..6e2ac47 100644
 +    ok &= WritePrivateProfileStringA("display", "widescreen",
 +                                     (s_wide_pending < 0 ? s_cfg.widescreen : s_wide_pending) ? "1" : "0",
 +                                     s_ini);
++    ok &= WritePrivateProfileStringA("display", "aspect", s_aspect_names[aspect_now()], s_ini);
 +    snprintf(v, sizeof v, "%d", s_cfg.anisotropy);
 +    ok &= WritePrivateProfileStringA("display", "anisotropy", v, s_ini);
 +    snprintf(v, sizeof v, "%d", s_cfg.ui_scale);
@@ -26672,6 +26775,9 @@ index cee70c0..6e2ac47 100644
 +        /* Live: the GPU back end takes it at its next flip. */
 +        *(volatile int *)&s_cfg.render_scale = (s_cfg.render_scale - 1 + RECOMP_RENDER_SCALE_MAX + dir)
 +            % RECOMP_RENDER_SCALE_MAX + 1;
++        break;
++    case OV_ASPECT:                         /* live: the window and the game's camera follow */
++        *(volatile int *)&s_cfg.aspect = (aspect_now() + ASPECT_COUNT + dir) % ASPECT_COUNT;
 +        break;
 +    case OV_WIDE:
 +        s_wide_pending = !(s_wide_pending < 0 ? s_cfg.widescreen : s_wide_pending);
@@ -27277,7 +27383,7 @@ index cee70c0..6e2ac47 100644
 +        return fb_about_group(i - OV_ABOUT0);
 +    switch (i) {
 +    case OV_FULLSCREEN: case OV_VSYNC:                  return "Screen";
-+    case OV_SCALE: case OV_WIDE:                        return "Picture";
++    case OV_SCALE: case OV_WIDE: case OV_ASPECT:        return "Picture";
 +    case OV_FRAMEGEN: case OV_FPS:                      return "Frame rate";
 +    case OV_GPU: case OV_RENDER:                        return "Renderer";
 +    case OV_FILTER: case OV_ANISO: case OV_UISCALE: case OV_SHARPEN: case OV_BRIGHT: case OV_FXAA:
@@ -27305,7 +27411,10 @@ index cee70c0..6e2ac47 100644
 +                              "Direct3D 11); Software draws as the console did."
 +                            : "GPU draws with Direct3D 11 at higher resolutions; Software draws as the console did.";
 +    case OV_RENDER:     return "Draws the game at a multiple of the Xbox's resolution. Higher is sharper and slower.";
-+    case OV_WIDE:       return "Widens the picture to the window's shape, using the game's own widescreen mode.";
++    case OV_WIDE:       return s_wide_any
++                            ? "Shows more at the sides instead of the console's 4:3 picture, in the shape chosen below."
++                            : "Widens the picture to the window's shape, using the game's own widescreen mode.";
++    case OV_ASPECT:     return "The widescreen shape: 16:9 for most screens, 16:10 for many laptops, 21:9 for ultrawide.";
 +    case OV_ANISO:      return "Keeps textures sharp at glancing angles, such as roads in the distance.";
 +    case OV_SHARPEN:    return "Contrast-adaptive sharpening over the finished picture.";
 +    case OV_UISCALE:    return "Redraws the game's HUD, menu art and fonts 2x or 4x larger with Super-xBR, so they stay sharp at high render resolutions.";
@@ -29883,20 +29992,18 @@ index cee70c0..6e2ac47 100644
 +}
 +
 +void xbox_FramebufferWindowStart(void)
-+{
-+    HANDLE th;
-+
+ {
+     HANDLE th;
+ 
+-    if (!getenv("RECOMP_FB_WINDOW"))
 +    if (!getenv("RECOMP_FB_WINDOW") || s_fb_closed)
-+        return;
-+    if (InterlockedCompareExchange(&s_fb_running, 1, 0) != 0)
-+        return;
-+    th = CreateThread(NULL, 0, fb_thread, NULL, 0, NULL);
-+    if (th)
-+        CloseHandle(th);
-+    else
-+        InterlockedExchange(&s_fb_running, 0);
-+}
-+
+         return;
+     if (InterlockedCompareExchange(&s_fb_running, 1, 0) != 0)
+         return;
+@@ -656,4 +4651,47 @@ void xbox_FramebufferWindowStart(void)
+         InterlockedExchange(&s_fb_running, 0);
+ }
+ 
 +/* The launcher: open the window on a title card -- the project's wordmark
 + * (RECOMP_TITLE_CARD), Play, Settings and Exit to Windows, the version and
 + * the author's mark (RECOMP_TITLE_MARK) -- and return once Play is chosen.
@@ -29938,8 +30045,8 @@ index cee70c0..6e2ac47 100644
 +{
 +    cfg_load_once();
 +    return s_cfg.gpu;
- }
- 
++}
++
  #endif /* _WIN32: POSIX hosts get the SDL2 window in fb_present_sdl.c */
 diff --git a/src/video/fb_present_sdl.c b/src/video/fb_present_sdl.c
 index b9b8c3e..97c9da0 100644

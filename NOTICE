@@ -32,6 +32,13 @@ src/kernel/nv2a_gpu_d3d11.cpp) comes from aknavj/xboxrecomp (MIT), with local
 changes; the patch's NOTICE hunk lists them:
   https://github.com/aknavj/xboxrecomp
 
+The widescreen support (src/recomp_manual.c) follows the notes and code of
+PanosK92/sega_gt_online_recompilation (MIT; analysis/display.md and
+src/xbox/runtime.cpp): what the game's widescreen values mean, how its queue of
+2D sprites and text is laid out, and which edge each part of the race display
+belongs to. Copyright (c) 2026 Panos Karabelas:
+  https://github.com/PanosK92/sega_gt_online_recompilation
+
 The square-stick option follows apexJCL's xbox_InputSquareStick (MIT):
   https://github.com/apexJCL/xboxrecomp
 

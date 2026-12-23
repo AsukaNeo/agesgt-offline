@@ -31,7 +31,7 @@
 
 > [!NOTE]
 > Version 1.0. Races and the career play at a steady 60 fps. Car shadows don't
-> draw properly yet and widescreen is off for now. If you hit something, please
+> draw properly yet. If you hit something, please
 > [open an issue](https://github.com/AsukaNeo/agesgt-offline/issues).
 
 ## About
@@ -54,14 +54,15 @@ rumble.
 - Up to 5120x3840 instead of 640x480, with the cars' lighting and reflections
 - 60, 120 or your display's refresh rate, plus optional frame generation
 - Anisotropic filtering, sharpening, SMAA or FXAA, AMD FSR 1 and HUD upscaling
-- Windowed or fullscreen
+- Windowed or fullscreen, in 4:3 or widescreen (16:9, 16:10 or 21:9) with more of the track at the sides and the race display in proportion
 - Any Xbox-style controller with rumble, or the keyboard
 - Saves in a `saves` folder next to the exe
 
 ### In progress and known issues
 
 - Car shadows: only a faint footprint under your car, none under the others
-- Widescreen: the game refuses to start with its widescreen setting, so it's hidden for now
+- Menus keep the game's own 16:9 layout in widescreen, so their buttons and lettering are a little wide
+- Split screen (two players) sometimes freezes while the race loads
 - No online play: Xbox Live is gone
 - It has only been tested on an NVIDIA GeForce RTX 5080. Reports from other graphics cards are very welcome.
 
@@ -172,6 +173,8 @@ If you'd like to support them, you can buy me a coffee on
   hardware behaviour
 - aknavj's [xboxrecomp fork](https://github.com/aknavj/xboxrecomp), for the
   Direct3D 11 back end, and apexJCL's, for the square stick
+- [PanosK92's Sega GT Online recompilation](https://github.com/PanosK92/sega_gt_online_recompilation),
+  for how the game's widescreen values and race display work
 - AMD's FidelityFX CAS
 - **[Exonerated](https://github.com/AsukaNeo/Exonerated)** and
   **[Aggro Royale](https://github.com/AsukaNeo/aggro-royale)**, the ports this

@@ -5,6 +5,12 @@ page has the zips.
 
 ## Unreleased
 
+- **Widescreen**, under Settings > Display: 16:9, 16:10 or 21:9, with more of
+  the track at the sides. It covers races, replays and the mirror. The lap
+  times, position, car names, countdown, standings, pause menu and replay
+  captions keep their proportions and stay at their edge of the screen; the
+  original's own 16:9 mode stretched them. Menus use the game's 16:9 layout,
+  with bars at the sides at 21:9. 4:3 is unchanged and still the default.
 - **Vulkan is the default renderer now.** Races hold 60 fps on it as on
   Direct3D 11, which stays under Settings > Graphics > Renderer. If you saved
   your settings with 1.0.0, they keep Direct3D 11 until you pick Vulkan there.
