@@ -3,6 +3,24 @@
 What changed in each download. The [Releases](https://github.com/AsukaNeo/agesgt-offline/releases)
 page has the zips.
 
+## 1.1.1 (2026-12-25)
+
+- **Update button.** The title card shows when a newer release is out and can
+  download and install it for you, keeping your settings. Settings > System >
+  Updates: Notify (the default), Auto or Off. This version is the last one you
+  need to fetch by hand.
+- **Fewer hitches on Vulkan.** New effects are prepared on other CPU cores,
+  and the ones you've met are remembered on your PC and prepared at the next
+  start.
+- **3D sound is placed correctly.** Sounds around you now use the right filter
+  for each ear and the right speakers, and the game's own low-pass and
+  equalizer settings are applied.
+- **Fixed a possible sound freeze** when a sound stopped at just the wrong
+  moment, and made 3D sound take less CPU time.
+- **Steadier long sessions.** The game's memory could run out of bookkeeping
+  after tens of thousands of small allocations.
+- Several smaller kernel and audio fixes from upstream toolkit work.
+
 ## 1.1.0 (2026-12-23)
 
 - **Widescreen**, under Settings > Display: 16:9, 16:10 or 21:9, with more of
