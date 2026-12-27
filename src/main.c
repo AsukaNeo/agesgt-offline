@@ -174,6 +174,11 @@ static void agt_default_env(void)
          * fence early: RECOMP_FENCE_LATE freezes this game before its first
          * frame. */
         { "RECOMP_KICK_TRAP",       "1" },
+        /* The 640x480 and 640x576 targets share one depth buffer, and the
+         * rear-view mirror clears a corner of its surface: each used to write
+         * every surface back to memory, twice a frame. */
+        { "RECOMP_DEPTH_COVER",     "1" },
+        { "RECOMP_RECT_CLEAR",      "1" },
     };
     size_t i;
     for (i = 0; i < sizeof defaults / sizeof defaults[0]; i++)

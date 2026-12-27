@@ -3,6 +3,12 @@
 What changed in each download. The [Releases](https://github.com/AsukaNeo/agesgt-offline/releases)
 page has the zips.
 
+## Unreleased
+
+- **Smoother races.** The rear-view mirror and the shared depth buffer no
+  longer make the graphics card wait twice a frame, so races hold 60 fps.
+- **Fewer uneven frames** when sounds stop.
+
 ## 1.1.1 (2026-12-25)
 
 - **Update button.** The title card shows when a newer release is out and can
