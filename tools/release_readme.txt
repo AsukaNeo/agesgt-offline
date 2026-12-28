@@ -33,7 +33,7 @@ KNOWN PROBLEMS
 SETTINGS AND SAVES
   - F10: settings (render resolution, frame rate, filtering, controls), with
     Exit to Windows. F11 or Alt+Enter: windowed / full screen. F12: screenshot.
-  - agesgtoffline.ini, written next to the exe when you save settings, holds
+  - agesgtoffline.ini, written next to the exe when you close the settings, holds
     them. Deleting it goes back to the defaults.
   - Saves are kept in the "saves" folder here; copy it to keep them when you
     update.
