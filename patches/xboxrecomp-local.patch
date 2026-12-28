@@ -27852,7 +27852,7 @@ index 0000000..ec52d5b
 +#endif
 +#endif
 diff --git a/src/video/fb_present.c b/src/video/fb_present.c
-index cee70c0..ef26d1d 100644
+index cee70c0..f0a9bbf 100644
 --- a/src/video/fb_present.c
 +++ b/src/video/fb_present.c
 @@ -7,28 +7,95 @@
@@ -28147,7 +28147,7 @@ index cee70c0..ef26d1d 100644
          memcpy(dst, s_present[s_present_idx],
                 (size_t)s_fb_width * s_fb_height * 4);
          copied = 1;
-@@ -241,76 +320,536 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
+@@ -241,76 +320,540 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
      InterlockedExchange(&s_frame_draws, (LONG)draws);
  }
  
@@ -28609,6 +28609,10 @@ index cee70c0..ef26d1d 100644
 +static char          s_about_version[32];   /* the About list\'s Version row */
 +
 +static void ov_mouse(HWND hwnd, int x, int y, int button);
++/* Where the pointer was. Windows sends a move when a window opens under a
++ * resting pointer; that one must not pick a row. */
++static POINT s_mouse_at;
++static int   s_mouse_seen;
 +
 +/* Borderless fullscreen on the window's monitor, and back to the window it
 + * was. Not exclusive fullscreen: Alt+Tab and a second monitor keep working,
@@ -28736,7 +28740,7 @@ index cee70c0..ef26d1d 100644
          /* RECOMP_KEY_TRACE: each key as it arrives, edge-triggered.
           *
           * The obvious diagnostic -- sampling which keys are held, once a
-@@ -332,43 +871,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
+@@ -332,43 +875,23 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
      case WM_KEYUP:
      case WM_SYSKEYUP:
          xbox_InputKeySet((int)w, 0);
@@ -28791,7 +28795,7 @@ index cee70c0..ef26d1d 100644
      }
      return DefWindowProcA(h, m, w, l);
  }
-@@ -454,190 +973,3843 @@ int xbox_FramebufferDumpBmp(const char *path)
+@@ -454,190 +977,3851 @@ int xbox_FramebufferDumpBmp(const char *path)
      return 0;
  }
  
@@ -28884,6 +28888,8 @@ index cee70c0..ef26d1d 100644
 -    }
 -    if ((long long)cw * s_fb_height <= (long long)ch * s_fb_width) {
 -        w = cw; h = (LONG)((long long)cw * s_fb_height / s_fb_width);
++    if (on)
++        s_mouse_seen = GetCursorPos(&s_mouse_at) != 0;
 +    InterlockedExchange(&s_ov_open, on);
 +    if (on) {
 +        xbox_InputKeysClear();
@@ -29635,8 +29641,14 @@ index cee70c0..ef26d1d 100644
 + * it, a right-click changes it the other way. */
 +static void ov_mouse(HWND hwnd, int x, int y, int button)
 +{
-+    POINT pt;
-+    int i;
++    POINT pt, screen;
++    int i, moved;
++    GetCursorPos(&screen);          /* on screen: the window may have moved */
++    moved = s_mouse_seen && (screen.x != s_mouse_at.x || screen.y != s_mouse_at.y);
++    s_mouse_at = screen;
++    s_mouse_seen = 1;
++    if (!button && !moved)
++        return;
 +    pt.x = x;
 +    pt.y = y;
 +    if (button)
@@ -32783,7 +32795,7 @@ index cee70c0..ef26d1d 100644
      return 0;
  }
  
-@@ -645,7 +4817,7 @@ void xbox_FramebufferWindowStart(void)
+@@ -645,7 +4829,7 @@ void xbox_FramebufferWindowStart(void)
  {
      HANDLE th;
  
@@ -32792,7 +32804,7 @@ index cee70c0..ef26d1d 100644
          return;
      if (InterlockedCompareExchange(&s_fb_running, 1, 0) != 0)
          return;
-@@ -656,4 +4828,70 @@ void xbox_FramebufferWindowStart(void)
+@@ -656,4 +4840,70 @@ void xbox_FramebufferWindowStart(void)
          InterlockedExchange(&s_fb_running, 0);
  }
  
