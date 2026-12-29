@@ -14,7 +14,7 @@
     "Windows"
   ],
   "toolchain": "Xboxrecomp",
-  "approach": "Static recompilation of the XBE to C with xboxrecomp; NV2A pushbuffers drawn by a Direct3D 11 back end (Vulkan optional), with the cars' fixed-function lighting, reflection cube maps and 16-bit shadow targets on the GPU",
+  "approach": "Static recompilation of the XBE to C with xboxrecomp; NV2A pushbuffers drawn by a Vulkan back end (Direct3D 11 optional), with the cars' fixed-function lighting, reflection cube maps and 16-bit shadow targets on the GPU",
   "started": "2026-10-28",
   "maintainers": [
     {
@@ -39,7 +39,6 @@
   ],
   "help": [
     "Car shadows (only a faint footprint under the player's car)",
-    "The widescreen video flag sends the game to the dashboard",
     "Testing on more graphics cards"
   ],
   "notes": "Version 1.1. Races and the career play at 60 fps on a Vulkan renderer (Direct3D 11 optional), in 4:3 or widescreen (16:9, 16:10, 21:9), up to 8x the Xbox resolution, with SMAA, FSR 1 and HUD upscaling, with frame rates above 60 and frame generation. Title card with settings, F10 overlay, controller with rumble, keyboard. Xbox Live is gone, so online modes are not supported. Needs your own North American copy. Known: car shadows don't draw properly, and split screen sometimes freezes while a race loads."
