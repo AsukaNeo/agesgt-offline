@@ -421,6 +421,7 @@ static void agt_portable_saves(const char *old_dir)
 }
 
 extern void xbox_LauncherRun(const char *version);
+extern void xbox_LauncherVersion(const char *version);
 extern int xbox_FramebufferWindowGpu(void);
 extern void xbox_FramebufferSetWideOptions(int any_aspect);
 
@@ -429,6 +430,7 @@ static void agt_launcher(void)
     xbox_FramebufferSetWideOptions(1);           /* 16:9, 16:10 or 21:9 (recomp_manual.c, agt_sync_aspect) */
     const char *v = getenv("RECOMP_LAUNCHER");
     int on = v ? strcmp(v, "0") != 0 : !getenv("RECOMP_WATCHDOG_SECS") && !getenv("RECOMP_PAD_LIVE");
+    xbox_LauncherVersion(AGT_VERSION);    /* the About page, with or without the title card */
     if (!on)
         return;
     xbox_LauncherRun(AGT_VERSION);
