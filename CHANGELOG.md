@@ -3,7 +3,7 @@
 What changed in each download. The [Releases](https://github.com/AsukaNeo/agesgt-offline/releases)
 page has the zips.
 
-## Unreleased
+## 1.2.0 (2026-12-30)
 
 - **New menus.** The title card is a list on a slanted panel with the logo on
   the right: Play, Update (when there is one), Settings, More Ports and Exit
@@ -17,6 +17,19 @@ page has the zips.
 - **Smoother races.** The rear-view mirror and the shared depth buffer no
   longer make the graphics card wait twice a frame, so races hold 60 fps.
 - **Fewer uneven frames** when sounds stop.
+- **F10 and Back+Start open the settings from the title card** too, not only in
+  play.
+- **Starts on a clean Windows.** The Microsoft runtime files the game needs are
+  now in the zip.
+- Fixed a rare black screen or freeze at start-up, and sound that could clip
+  when many voices played at once.
+- A damaged disc image is now refused with a message, instead of leaving files
+  out.
+- Can be set up and updated by RecompLauncher. Started from there, the game
+  leaves updates to it.
+- On Intel graphics, a workaround for small light squares flickering on some
+  surfaces. Not tested on an Intel card yet.
+- Fixed a comparison in the game's translated code that always went one way.
 
 ## 1.1.1 (2026-12-25)
 

@@ -3,7 +3,7 @@ A recompilation of Sega GT Online for the original Xbox, running natively on
 Windows.
 https://github.com/AsukaNeo/agesgt-offline
 
-This is a BETA. Races and the career play, but expect rough edges. Report
+Races and the career play, but expect a few rough edges. Report
 problems at https://github.com/AsukaNeo/agesgt-offline/issues (describe what
 happened; never attach game files).
 

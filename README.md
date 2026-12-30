@@ -30,8 +30,8 @@
 </p>
 
 > [!NOTE]
-> Version 1.1. Races and the career play at a steady 60 fps, now in widescreen too. Car shadows don't
-> draw properly yet. If you hit something, please
+> Car shadows don't draw properly yet, and two-player split screen sometimes
+> freezes while the race loads. If you hit something else, please
 > [open an issue](https://github.com/AsukaNeo/agesgt-offline/issues).
 
 ## About
@@ -100,7 +100,8 @@ program. You can check your copy before downloading:
   <img src="docs/images/title-card.png" alt="The title card: Play, Settings, More Ports, Exit to Windows" width="520">
 </p>
 
-To update, unzip the new version over the old one. Your saves and settings stay
+To update, use the Update button on the title card when a new release is out,
+or unzip the new version over the old one. Your saves and settings stay
 put.
 
 ## Controls and settings

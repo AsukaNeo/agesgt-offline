@@ -21301,10 +21301,10 @@ index 0000000..d637014
 +}
 diff --git a/src/kernel/vk/nv2a_vk_d3d11.cpp b/src/kernel/vk/nv2a_vk_d3d11.cpp
 new file mode 100644
-index 0000000..7d907d3
+index 0000000..b758982
 --- /dev/null
 +++ b/src/kernel/vk/nv2a_vk_d3d11.cpp
-@@ -0,0 +1,2885 @@
+@@ -0,0 +1,2937 @@
 +/*
 + * nv2a_vk_d3d11.cpp - the Direct3D 11 subset of nv2a_vk_d3d11.h on Vulkan.
 + *
@@ -22516,6 +22516,54 @@ index 0000000..7d907d3
 + * used yet: it counts the whole pool as in use, the spec only the range. */
 +static ID3D11Query *s_zpass;
 +static uint64_t s_slot_serial[OCCLUSION_SLOTS];
++
++/* [ig1] Intel's Vulkan driver at times drops whole 8x4 pixel tiles of a pass
++ * drawn at equal depth, a different few each frame: light blocks where a
++ * darkening pass is missing. An occlusion query round each such draw, read by
++ * nobody, prevents it. Found by jeremybris/SplinterCell-ChaosTheory-Recompiled
++ * (ef488934, MIT) on an Arc B390; not confirmed here, for want of such a card.
++ * Only on Intel; RECOMP_VK_EQUAL_GUARD=1 or 0 forces it on or off. The pool is
++ * used a quarter at a time, and a quarter is reset once the GPU is done with
++ * it; when it is not, the draws go unguarded instead of waiting. */
++enum { GUARD_SLOTS = 16384, GUARD_PART = GUARD_SLOTS / 4 };
++static VkQueryPool s_guard_pool = VK_NULL_HANDLE;
++static uint32_t s_guard_next;
++static uint64_t s_guard_serial[4];
++
++static bool guard_wanted()
++{
++    static int on = -1;
++    if (on < 0) {
++        const char *e = std::getenv("RECOMP_VK_EQUAL_GUARD");
++        on = e && *e ? *e != '0' : G.properties.vendorID == 0x8086;
++        if (on) {
++            VkQueryPoolCreateInfo info = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
++            info.queryType = VK_QUERY_TYPE_OCCLUSION; info.queryCount = GUARD_SLOTS;
++            on = vkCreateQueryPool(G.device, &info, nullptr, &s_guard_pool) == VK_SUCCESS;
++            if (on) VKD_LOG("equal-depth draws are guarded by a query\n");
++        }
++    }
++    return on != 0;
++}
++
++/* The slot begun, or UINT32_MAX for a draw that needs none. */
++static uint32_t guard_begin()
++{
++    if (!S.depth || !S.dsv || !S.depth->desc.DepthEnable || S.depth->desc.DepthFunc != D3D11_COMPARISON_EQUAL
++        || (s_zpass && s_zpass->impl->active) || !guard_wanted())
++        return UINT32_MAX;
++    uint32_t part = s_guard_next / GUARD_PART;
++    if (s_guard_next % GUARD_PART == 0) {
++        if (s_guard_serial[part] && poll_completed() < s_guard_serial[part]) return UINT32_MAX;
++        vkResetQueryPool(G.device, s_guard_pool, part * GUARD_PART, GUARD_PART);
++    }
++    uint32_t slot = s_guard_next;
++    s_guard_next = (s_guard_next + 1) % GUARD_SLOTS;
++    s_guard_serial[part] = recording();
++    vkCmdBeginQuery(G.cmd, s_guard_pool, slot, 0);
++    return slot;
++}
++static void guard_end(uint32_t slot) { if (slot != UINT32_MAX) vkCmdEndQuery(G.cmd, s_guard_pool, slot); }
 +
 +static void zpass_slot_begin()
 +{
@@ -23957,7 +24005,9 @@ index 0000000..7d907d3
 +void ID3D11DeviceContext::Draw(UINT count, UINT first)
 +{
 +    if (!draw_ready()) return;
++    uint32_t guard = guard_begin();             /* [ig1] */
 +    vkCmdDraw(G.cmd, count, 1, first, 0);
++    guard_end(guard);
 +}
 +
 +void ID3D11DeviceContext::DrawIndexed(UINT count, UINT first, INT base)
@@ -23968,7 +24018,9 @@ index 0000000..7d907d3
 +        s_sent.index = S.index->impl->buffer; s_sent.index_offset = S.index_offset;
 +    }
 +    S.index->impl->last_use = recording();
++    uint32_t guard = guard_begin();             /* [ig1] */
 +    vkCmdDrawIndexed(G.cmd, count, 1, first, base, 0);
++    guard_end(guard);
 +}
 +
 +void ID3D11DeviceContext::Dispatch(UINT x, UINT y, UINT z)
@@ -27810,10 +27862,10 @@ index 3fafbe7..a81050f 100644
  endif()
 diff --git a/src/video/fb_about.c b/src/video/fb_about.c
 new file mode 100644
-index 0000000..cb0382a
+index 0000000..02492bd
 --- /dev/null
 +++ b/src/video/fb_about.c
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,206 @@
 +/* fb_about.c - the settings menu's About tab (fb_present.c).
 + *
 + * The tab lists the other ports by the same author and where to report a
@@ -27859,6 +27911,7 @@ index 0000000..cb0382a
 +    { "IronWing",       "IronWing",        "GunValkyrie",                      "ironwing" },
 +    { "SwordsToAGunfight2", "Swords to a Gunfight 2", "Unreal Championship 2 (beta)", "swordstoagunfight2" },
 +    { "GunfightChampionship", "Gunfight Championship", "Unreal Championship",         "gunfight-championship" },
++    { "OpenMountains3",  "Open Mountains 3", "SSX 3",                           "open-mountains-3" },
 +    { "Kusanagi",       "Kusanagi",        "Murakumo (beta)",                  "kusanagi" },
 +};
 +#define NPORTS ((int)(sizeof s_ports / sizeof s_ports[0]))
@@ -59958,7 +60011,7 @@ index 0000000..ffebffe
 +    assert ran.returncode == 1, ran.stdout + ran.stderr
 +    assert " c=0 " in ran.stdout and " c=32 " in ran.stdout, ran.stdout
 diff --git a/tools/recomp/translator.py b/tools/recomp/translator.py
-index b4664f6..364c009 100644
+index b4664f6..6477abd 100644
 --- a/tools/recomp/translator.py
 +++ b/tools/recomp/translator.py
 @@ -85,9 +85,12 @@ def _merge_zero_flag(states):
@@ -60029,7 +60082,20 @@ index b4664f6..364c009 100644
      def translate_function(self, func_addr, func_info):
          """
          Translate a single function to C code.
-@@ -3465,8 +3490,8 @@ class FunctionTranslator:
+@@ -3448,7 +3473,11 @@ class FunctionTranslator:
+             # too: it arrives with g_eflags, so the variable starts with that
+             # edge's answer.
+             entry = bb.start == start
+-            if (incoming is None and bb.start not in unseen_entries
++            # [zf1] A join that agreed on ZF alone (_merge_zero_flag) counts too:
++            # that marker answers je and jne, and any other jcc after it still
++            # lifts to the fallback. After nartovm/xboxrecomp 0d610ede (MIT).
++            if ((incoming is None or incoming[0] == "__zf_from_dest")
++                    and bb.start not in unseen_entries
+                     and (not entry or caller_flags)):
+                 plan = _edge_flag_plan(
+                     bb, [*preds[bb.start], None] if entry else preds[bb.start],
+@@ -3465,8 +3494,8 @@ class FunctionTranslator:
                                  edge_inits[var] = conds[None]
                              break
  
@@ -60040,7 +60106,7 @@ index b4664f6..364c009 100644
  
              first = len(lines)
              for stmt in stmts:
-@@ -3569,12 +3594,45 @@ class FunctionTranslator:
+@@ -3569,12 +3598,45 @@ class FunctionTranslator:
          lines.append(f"}}")
          lines.append(f"")
  
@@ -60086,7 +60152,7 @@ index b4664f6..364c009 100644
      def _find_used_registers(self, instructions):
          """Find which 32-bit registers are referenced by any instruction."""
          regs = set()
-@@ -3621,15 +3679,19 @@ class BatchTranslator:
+@@ -3621,15 +3683,19 @@ class BatchTranslator:
                   trace_functions=None, force_returns=None,
                   coalesce_json_paths=None, protected_function_starts=None,
                   icall_sites_json_path=None, back_edge_yield=False,
@@ -60107,7 +60173,7 @@ index b4664f6..364c009 100644
          self.split_functions = split_functions
          # Per-site indirect-call targets. A saturated site reached more
          # targets than the runtime records, so it is never guarded.
-@@ -3691,6 +3753,14 @@ class BatchTranslator:
+@@ -3691,6 +3757,14 @@ class BatchTranslator:
              trace_functions=trace_functions,
              force_returns=force_returns, icall_sites=self.icall_sites)
          self.translator.back_edge_yield = self.back_edge_yield
@@ -60122,7 +60188,7 @@ index b4664f6..364c009 100644
          self.translator.split_lines = self.split_functions
          self.translator.protected_function_starts = set(
              protected_function_starts or ())
-@@ -3974,6 +4044,18 @@ class BatchTranslator:
+@@ -3974,6 +4048,18 @@ class BatchTranslator:
              for addr, name in self.translator.lifter.referenced_calls.items()
              if name not in defined
          }
@@ -60141,7 +60207,7 @@ index b4664f6..364c009 100644
          stats["unresolved_stubs"] = len(unresolved)
          stats["manual_functions"] = len(manual_decls)
          # Instructions the lifter has no translation for become a comment, and
-@@ -4185,11 +4267,20 @@ class BatchTranslator:
+@@ -4185,11 +4271,20 @@ class BatchTranslator:
                  # Opt-in: each target is a full copy of its function, so a
                  # title with many targets in one function grows by that much.
                  code = (self.translator.entry_stub(addr, unresolved[addr])
@@ -60163,7 +60229,7 @@ index b4664f6..364c009 100644
                  epi = self.translator._stub_epilogue(addr)
                  if epi and epi[0]:
                      # A shared epilogue: run it -- restore the registers it
-@@ -4233,7 +4324,8 @@ class BatchTranslator:
+@@ -4233,7 +4328,8 @@ class BatchTranslator:
          # appended entry would silently break every lookup past it.
          dispatch_entries = sorted(
              [entry for entry in translations if entry[0] not in manual_decls]
